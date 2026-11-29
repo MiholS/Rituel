@@ -1,0 +1,226 @@
+#import <UIKit/UIKit.h>
+#import <WebKit/WebKit.h>
+#import <CoreLocation/CoreLocation.h>
+
+static NSString *const kStoreKey = @"rituel.store";
+// Fallback when location is denied or unavailable: Nantes
+static const double kFallbackLat = 47.2184, kFallbackLon = -1.5536;
+
+@interface WeakHandler : NSObject <WKScriptMessageHandler>
+@property (nonatomic, weak) id<WKScriptMessageHandler> target;
+@end
+@implementation WeakHandler
+- (void)userContentController:(WKUserContentController *)c didReceiveScriptMessage:(WKScriptMessage *)m {
+    [self.target userContentController:c didReceiveScriptMessage:m];
+}
+@end
+
+@interface WebVC : UIViewController <WKScriptMessageHandler, WKNavigationDelegate, UIScrollViewDelegate, CLLocationManagerDelegate>
+@property (nonatomic, strong) WKWebView *web;
+@property (nonatomic, strong) CLLocationManager *loc;
+@property (nonatomic, assign) BOOL pageReady;
+@property (nonatomic, assign) BOOL fetching;
+@end
+
+@implementation WebVC
+
+- (NSURL *)backupURL {
+    NSURL *docs = [[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+    return [docs URLByAppendingPathComponent:@"Rituel-sauvegarde.json"];
+}
+
+- (NSMutableDictionary *)store {
+    NSDictionary *d = [[NSUserDefaults standardUserDefaults] dictionaryForKey:kStoreKey];
+    if (d.count == 0) {
+        // Defaults empty (fresh install / reset): restore from the backup file if present
+        NSData *bk = [NSData dataWithContentsOfURL:[self backupURL]];
+        NSDictionary *r = bk ? [NSJSONSerialization JSONObjectWithData:bk options:0 error:nil] : nil;
+        if ([r isKindOfClass:[NSDictionary class]] && r.count) {
+            [[NSUserDefaults standardUserDefaults] setObject:r forKey:kStoreKey];
+            [[NSUserDefaults standardUserDefaults] synchronize];
+            d = r;
+        }
+    }
+    return d ? [d mutableCopy] : [NSMutableDictionary dictionary];
+}
+
+- (void)writeBackup:(NSDictionary *)d {
+    NSData *j = [NSJSONSerialization dataWithJSONObject:d options:NSJSONWritingPrettyPrinted error:nil];
+    if (j) [j writeToURL:[self backupURL] options:NSDataWritingAtomic error:nil];
+}
+
+- (NSString *)groupID {
+    NSArray *alt = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"ALTAppGroups"];
+    if ([alt isKindOfClass:[NSArray class]] && alt.count) return alt.firstObject;
+    return @"group.com.mihol.rituel";
+}
+
+- (void)loadView {
+    WKWebViewConfiguration *cfg = [WKWebViewConfiguration new];
+    WKUserContentController *ucc = [WKUserContentController new];
+    WeakHandler *wh = [WeakHandler new];
+    wh.target = self;
+    [ucc addScriptMessageHandler:wh name:@"store"];
+    [ucc addScriptMessageHandler:wh name:@"haptic"];
+    [ucc addScriptMessageHandler:wh name:@"weather"];
+    [ucc addScriptMessageHandler:wh name:@"widget"];
+
+    NSData *json = [NSJSONSerialization dataWithJSONObject:[self store] options:0 error:nil];
+    NSString *js = [NSString stringWithFormat:@"window.__STORE=%@;window.__NATIVE=1;",
+                    [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding] ?: @"{}"];
+    [ucc addUserScript:[[WKUserScript alloc] initWithSource:js
+                                              injectionTime:WKUserScriptInjectionTimeAtDocumentStart
+                                           forMainFrameOnly:YES]];
+    cfg.userContentController = ucc;
+
+    self.web = [[WKWebView alloc] initWithFrame:CGRectZero configuration:cfg];
+    self.web.opaque = NO;
+    self.web.backgroundColor = [UIColor systemBackgroundColor];
+    self.web.scrollView.backgroundColor = [UIColor clearColor];
+    self.web.scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    self.web.allowsLinkPreview = NO;
+    self.web.navigationDelegate = self;
+    // No zoom
+    self.web.scrollView.delegate = self;
+    self.web.scrollView.minimumZoomScale = 1.0;
+    self.web.scrollView.maximumZoomScale = 1.0;
+    self.web.scrollView.bouncesZoom = NO;
+    self.web.scrollView.pinchGestureRecognizer.enabled = NO;
+    self.web.scrollView.showsVerticalScrollIndicator = NO;
+    self.view = self.web;
+}
+
+- (UIView *)viewForZoomingInScrollView:(UIScrollView *)scrollView { return nil; }
+- (void)scrollViewDidZoom:(UIScrollView *)scrollView { scrollView.zoomScale = 1.0; }
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    NSURL *www = [[NSBundle mainBundle] URLForResource:@"www" withExtension:nil];
+    [self.web loadFileURL:[www URLByAppendingPathComponent:@"index.html"] allowingReadAccessToURL:www];
+
+    self.loc = [CLLocationManager new];
+    self.loc.delegate = self;
+    self.loc.desiredAccuracy = kCLLocationAccuracyKilometer;
+
+    __weak typeof(self) ws = self;
+    [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationWillEnterForegroundNotification
+        object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n) {
+            [ws.web evaluateJavaScript:@"(function(){var t=(new Date().getDay()+6)%7;if(typeof render==='function'){if(typeof today!=='undefined'&&t!==today){today=t;sel=t}render()}})()" completionHandler:nil];
+            [ws refreshWeather];
+        }];
+}
+
+- (void)webView:(WKWebView *)w didFinishNavigation:(WKNavigation *)nav {
+    self.pageReady = YES;
+    [self refreshWeather];
+}
+
+#pragma mark - Weather (UV)
+
+- (void)refreshWeather {
+    if (!self.pageReady || self.fetching) return;
+    CLAuthorizationStatus st;
+    if (@available(iOS 14.0, *)) st = self.loc.authorizationStatus; else st = [CLLocationManager authorizationStatus];
+    if (st == kCLAuthorizationStatusNotDetermined) { [self.loc requestWhenInUseAuthorization]; return; }
+    if (st == kCLAuthorizationStatusAuthorizedWhenInUse || st == kCLAuthorizationStatusAuthorizedAlways) {
+        self.fetching = YES;
+        [self.loc requestLocation];
+    } else {
+        [self fetchLat:kFallbackLat lon:kFallbackLon city:@"Nantes"];
+    }
+}
+
+- (void)locationManagerDidChangeAuthorization:(CLLocationManager *)m { self.fetching = NO; [self refreshWeather]; }
+- (void)locationManager:(CLLocationManager *)m didChangeAuthorizationStatus:(CLAuthorizationStatus)s { self.fetching = NO; [self refreshWeather]; }
+
+- (void)locationManager:(CLLocationManager *)m didUpdateLocations:(NSArray<CLLocation *> *)locs {
+    CLLocation *l = locs.lastObject;
+    if (!l) { self.fetching = NO; [self fetchLat:kFallbackLat lon:kFallbackLon city:@"Nantes"]; return; }
+    [[CLGeocoder new] reverseGeocodeLocation:l completionHandler:^(NSArray<CLPlacemark *> *pm, NSError *e) {
+        NSString *city = pm.firstObject.locality ?: @"";
+        [self fetchLat:l.coordinate.latitude lon:l.coordinate.longitude city:city];
+    }];
+}
+
+- (void)locationManager:(CLLocationManager *)m didFailWithError:(NSError *)error {
+    self.fetching = NO;
+    [self fetchLat:kFallbackLat lon:kFallbackLon city:@"Nantes"];
+}
+
+- (void)fetchLat:(double)lat lon:(double)lon city:(NSString *)city {
+    self.fetching = YES;
+    NSString *u = [NSString stringWithFormat:@"https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&hourly=uv_index&daily=uv_index_max&timezone=auto&forecast_days=3", lat, lon];
+    [[[NSURLSession sharedSession] dataTaskWithURL:[NSURL URLWithString:u] completionHandler:^(NSData *data, NSURLResponse *r, NSError *e) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self.fetching = NO;
+            if (!data || e) return;
+            NSString *json = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+            if (!json) return;
+            NSData *cj = [NSJSONSerialization dataWithJSONObject:@[city ?: @""] options:0 error:nil];
+            NSString *cityJs = [[NSString alloc] initWithData:cj encoding:NSUTF8StringEncoding];
+            NSString *js = [NSString stringWithFormat:@"window.__weather&&window.__weather(%@,%@[0])", json, cityJs];
+            [self.web evaluateJavaScript:js completionHandler:nil];
+        });
+    }] resume];
+}
+
+#pragma mark - Bridge
+
+- (void)userContentController:(WKUserContentController *)c didReceiveScriptMessage:(WKScriptMessage *)m {
+    if ([m.name isEqualToString:@"store"] && [m.body isKindOfClass:[NSDictionary class]]) {
+        NSString *k = m.body[@"k"]; NSString *v = m.body[@"v"];
+        if (![k isKindOfClass:[NSString class]] || ![v isKindOfClass:[NSString class]]) return;
+        NSMutableDictionary *d = [self store];
+        d[k] = v;
+        [[NSUserDefaults standardUserDefaults] setObject:d forKey:kStoreKey];
+        [[NSUserDefaults standardUserDefaults] synchronize];
+        [self writeBackup:d];
+    } else if ([m.name isEqualToString:@"haptic"]) {
+        if ([m.body isEqual:@"success"]) {
+            [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
+        } else {
+            UIImpactFeedbackGenerator *g = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+            [g impactOccurred];
+        }
+    } else if ([m.name isEqualToString:@"widget"] && [m.body isKindOfClass:[NSString class]]) {
+        NSUserDefaults *g = [[NSUserDefaults alloc] initWithSuiteName:[self groupID]];
+        [g setObject:m.body forKey:@"widget"];
+        [g synchronize];
+        Class wb = NSClassFromString(@"RituelWidgetBridge");
+        if (wb && [wb respondsToSelector:@selector(reload)]) [wb performSelector:@selector(reload)];
+    } else if ([m.name isEqualToString:@"weather"]) {
+        [self refreshWeather];
+    }
+}
+
+- (void)webView:(WKWebView *)w decidePolicyForNavigationAction:(WKNavigationAction *)a decisionHandler:(void (^)(WKNavigationActionPolicy))h {
+    NSURL *u = a.request.URL;
+    if (a.navigationType == WKNavigationTypeLinkActivated && ![u isFileURL]) {
+        [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
+        h(WKNavigationActionPolicyCancel);
+        return;
+    }
+    h(WKNavigationActionPolicyAllow);
+}
+
+@end
+
+@interface AppDelegate : UIResponder <UIApplicationDelegate>
+@property (nonatomic, strong) UIWindow *window;
+@end
+
+@implementation AppDelegate
+- (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)opts {
+    self.window = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+    self.window.backgroundColor = [UIColor systemBackgroundColor];
+    self.window.rootViewController = [WebVC new];
+    [self.window makeKeyAndVisible];
+    return YES;
+}
+@end
+
+int main(int argc, char *argv[]) {
+    @autoreleasepool {
+        return UIApplicationMain(argc, argv, nil, NSStringFromClass([AppDelegate class]));
+    }
+}

@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Rituel">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<title>Rituel</title>
+<style>
+
+:root{
+  --bg:#f6f5fb; --card:rgba(255,255,255,.7); --card-solid:#fff;
+  --label:#1c1b22; --label2:rgba(60,60,67,.62); --label3:rgba(60,60,67,.3);
+  --sep:rgba(60,60,67,.12); --fill:rgba(118,118,128,.09); --rim:rgba(255,255,255,.85); --shadow:rgba(40,30,90,.07);
+  --accent:#a48cf0; --ink:#7a5fd6; --soft:rgba(164,140,240,.16); --on:#fff;
+  --fl1:#e2d8ff; --fl2:#9a7ff0;
+  --ease:cubic-bezier(.25,.8,.25,1);
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0c0b11; --card:rgba(255,255,255,.06); --card-solid:#1a1922;
+  --label:#f4f3f8; --label2:rgba(235,235,245,.6); --label3:rgba(235,235,245,.28);
+  --sep:rgba(255,255,255,.08); --fill:rgba(255,255,255,.07); --rim:rgba(255,255,255,.1); --shadow:rgba(0,0,0,.4);
+  --accent:#5b40c2; --ink:#b7a6ff; --soft:rgba(110,85,220,.22);
+  --fl1:#b7a6ff; --fl2:#5b40c2;
+}}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html{touch-action:manipulation;-webkit-text-size-adjust:100%}
+html,body{background:var(--bg);color:var(--label);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;-webkit-font-smoothing:antialiased;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+body{background-image:radial-gradient(120% 50% at 50% -12%,var(--soft),transparent 70%);background-attachment:fixed;min-height:100vh}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+input,textarea{font:inherit;font-size:16px;color:var(--label);-webkit-user-select:text;user-select:text}
+.num{font-variant-numeric:tabular-nums}
+
+/* glass: one simple layer */
+.glass{background:var(--card);-webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%);
+  box-shadow:inset 0 0 0 .5px var(--rim),0 8px 24px -10px var(--shadow)}
+
+.wrap{max-width:620px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 20px) 16px calc(env(safe-area-inset-bottom) + 110px)}
+.view{display:none}
+.view.on{display:block;animation:fade .3s var(--ease)}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.in{animation:in .35s var(--ease) both}
+@keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+/* header */
+.lt{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;padding:4px 4px 0}
+.kicker{font-size:13px;font-weight:600;color:var(--label2)}
+h1{font-size:32px;font-weight:700;letter-spacing:-.022em;line-height:1.15;margin-top:1px}
+.pill{display:flex;align-items:center;gap:5px;height:34px;padding:0 13px 0 10px;border-radius:17px;font-size:16px;font-weight:600;margin-bottom:3px}
+.pill .fl{width:14px;height:18px}
+.pill.off{color:var(--label3)}
+.pill.off .fl{opacity:.35}
+
+/* day strip */
+.days{display:grid;grid-template-columns:repeat(7,1fr);padding:4px;border-radius:22px;margin-top:16px;position:relative}
+.dsel{position:absolute;top:4px;bottom:4px;left:4px;border-radius:18px;background:var(--accent);transition:transform .35s var(--ease)}
+.day{position:relative;z-index:1;height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;transition:color .25s}
+.day small{font-size:11px;font-weight:600;color:var(--label3)}
+.day b{font-size:17px;font-weight:600}
+.day.today b{color:var(--ink)}
+.day.on,.day.on small,.day.on b{color:var(--on)}
+.day .mk{position:absolute;bottom:5px;display:flex;gap:3px}
+.day .mk i{width:4px;height:4px;border-radius:50%;background:var(--ink)}
+.day .mk i.r{background:var(--label3)}
+.day.on .mk i{background:rgba(255,255,255,.85)}
+
+/* summary */
+.sum{margin-top:12px;border-radius:24px;padding:18px 18px 18px 20px;display:grid;grid-template-columns:1fr auto;gap:14px;align-items:center}
+.sum h2{font-size:22px;font-weight:700;letter-spacing:-.015em;line-height:1.2}
+.sum p{font-size:14px;line-height:1.42;color:var(--label2);margin-top:4px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chip{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;padding:4px 10px;border-radius:99px;background:var(--fill);color:var(--label2)}
+.chip.a{background:var(--soft);color:var(--ink)}
+.chip svg{width:12px;height:12px}
+.ring{width:60px;height:60px;position:relative;display:grid;place-items:center}
+.ring svg{position:absolute;inset:0;transform:rotate(-90deg)}
+.ring .arc{transition:stroke-dashoffset .5s var(--ease)}
+.ring b{font-size:15px;font-weight:600}
+
+/* segmented */
+.seg{display:grid;grid-template-columns:1fr 1fr;padding:3px;border-radius:14px;margin-top:12px;position:relative;background:var(--fill)}
+.seg .knob{position:absolute;top:3px;bottom:3px;left:3px;width:calc(50% - 3px);border-radius:11px;background:var(--card-solid);box-shadow:0 2px 6px rgba(0,0,0,.08);transition:transform .3s var(--ease)}
+.seg[data-v="soir"] .knob{transform:translateX(100%)}
+.seg button{position:relative;z-index:1;height:34px;font-size:14px;font-weight:600;color:var(--label2);transition:color .25s}
+.seg button.on{color:var(--label)}
+
+/* list */
+.list{border-radius:22px;margin-top:12px;overflow:hidden}
+.row{display:grid;grid-template-columns:50px 1fr 28px;gap:13px;align-items:center;padding:11px 16px 11px 11px;position:relative;cursor:pointer}
+.row:active{background:var(--fill)}
+.row+.row::before{content:"";position:absolute;top:0;left:74px;right:0;height:.5px;background:var(--sep)}
+.th{width:50px;height:50px;border-radius:14px;background:var(--fill);display:grid;place-items:center;transition:opacity .25s}
+.th img{width:40px;height:42px;object-fit:contain}
+.th svg{width:22px;height:22px;color:var(--label2)}
+.row h3{font-size:15.5px;font-weight:600;line-height:1.28;transition:color .25s}
+.row h3 .t{font-size:11px;font-weight:600;color:var(--ink);margin-left:6px}
+.row p{font-size:13px;line-height:1.38;color:var(--label2);margin-top:2px}
+.row.done h3{color:var(--label3)}
+.row.done .th{opacity:.45}
+.chk svg{width:26px;height:26px;display:block}
+.chk .o{fill:none;stroke:var(--label3);stroke-width:1.5;transition:stroke .2s}
+.chk .f{fill:var(--accent);opacity:0;transition:opacity .2s}
+.chk .m{fill:none;stroke:var(--on);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:18;stroke-dashoffset:18;transition:stroke-dashoffset .3s var(--ease) .05s}
+.row.done .chk .f{opacity:1}
+.row.done .chk .o{stroke:transparent}
+.row.done .chk .m{stroke-dashoffset:0}
+.tbtn{margin-top:6px;display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:var(--ink);padding:4px 10px;border-radius:99px;background:var(--soft)}
+.tbtn.run{background:var(--accent);color:var(--on)}
+
+.hint{display:flex;gap:12px;align-items:center;padding:10px 16px 10px 10px;border-radius:20px;margin-top:10px;cursor:pointer}
+.hint .th{width:40px;height:40px;border-radius:12px}
+.hint .th img{width:30px;height:32px}
+.hint p{font-size:13px;line-height:1.38;color:var(--label2)}
+.hint b{color:var(--label);font-weight:600}
+
+/* week */
+.sh{font-size:13px;font-weight:600;color:var(--label2);text-transform:uppercase;letter-spacing:.03em;margin:26px 8px 8px}
+.shave{border-radius:22px;padding:16px 16px 14px 18px;margin-top:16px}
+.shave .top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.shave h3{font-size:17px;font-weight:600}
+.shave p{font-size:13px;color:var(--label2);margin-top:3px;line-height:1.4}
+.btn{height:34px;padding:0 14px;border-radius:17px;background:var(--accent);color:var(--on);font-size:14px;font-weight:600;white-space:nowrap;transition:opacity .2s}
+.btn:active{opacity:.7}
+.btn.ghost{background:var(--soft);color:var(--ink)}
+.mini{display:inline-grid;grid-template-columns:1fr 1fr;padding:2px;border-radius:10px;background:var(--fill);position:relative;margin-top:12px}
+.mini .knob{position:absolute;top:2px;bottom:2px;left:2px;width:calc(50% - 2px);border-radius:8px;background:var(--card-solid);box-shadow:0 1px 4px rgba(0,0,0,.08);transition:transform .3s var(--ease)}
+.mini[data-v="5"] .knob{transform:translateX(100%)}
+.mini button{position:relative;z-index:1;height:28px;padding:0 14px;font-size:13px;font-weight:600;color:var(--label2)}
+.mini button.on{color:var(--label)}
+.mini-l{font-size:13px;color:var(--label2);margin-right:8px}
+.wrow{display:grid;grid-template-columns:44px 1fr 10px;gap:12px;align-items:center;padding:12px 16px 12px 14px;position:relative;cursor:pointer}
+.wrow:active{background:var(--fill)}
+.wrow+.wrow::before{content:"";position:absolute;top:0;left:70px;right:0;height:.5px;background:var(--sep)}
+.wrow .d{text-align:center}
+.wrow .d small{display:block;font-size:11px;font-weight:600;color:var(--label3);text-transform:uppercase}
+.wrow .d b{font-size:18px;font-weight:600}
+.wrow.cur .d b,.wrow.cur .d small{color:var(--ink)}
+.wrow h3{font-size:15.5px;font-weight:600}
+.wrow .chips{margin-top:5px}
+.chev{width:7px;height:12px;color:var(--label3)}
+.ai+.ai{border-top:.5px solid var(--sep)}
+.ai>button{width:100%;display:flex;align-items:center;justify-content:space-between;padding:14px 16px;text-align:left;font-size:15.5px}
+.ai>button .chev{transition:transform .3s var(--ease)}
+.ai.open>button .chev{transform:rotate(90deg)}
+.ai .bd{height:0;overflow:hidden;transition:height .3s var(--ease)}
+.ai .bd>div{padding:0 16px 14px;font-size:14px;line-height:1.5;color:var(--label2)}
+.ai .bd li{margin:4px 0 4px 16px}
+.ai .bd b{color:var(--label);font-weight:600}
+.note{font-size:12px;line-height:1.45;color:var(--label3);margin:14px 8px 0}
+
+/* products */
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
+.pc{border-radius:22px;padding:12px 12px 14px;text-align:left;display:flex;flex-direction:column;transition:transform .2s var(--ease)}
+.pc:active{transform:scale(.98)}
+.pc .stage{height:140px;border-radius:16px;background:var(--fill);display:grid;place-items:center}
+.pc img{height:120px;width:80%;object-fit:contain}
+.pc .b{font-size:12px;font-weight:500;color:var(--label2);margin-top:10px}
+.pc .n{font-size:14px;font-weight:600;line-height:1.25;margin-top:1px}
+.pc .x{font-size:12px;color:var(--label2);margin-top:6px;display:flex;align-items:center;gap:5px}
+.pc .x.warn{color:var(--ink);font-weight:600}
+.pc .x svg{width:12px;height:12px;flex:none}
+
+/* streak */
+.sk{display:flex;flex-direction:column;align-items:center;padding:24px 0 4px}
+.sk .fl{width:64px;height:80px}
+.sk.off .fl{opacity:.3}
+.sk-num{font-size:60px;font-weight:700;letter-spacing:-.03em;line-height:1;margin-top:12px}
+.sk-lbl{font-size:15px;color:var(--label2);margin-top:4px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:22px}
+.stat{border-radius:20px;padding:14px 16px}
+.stat b{display:block;font-size:26px;font-weight:700}
+.stat span{font-size:13px;color:var(--label2)}
+.cal{border-radius:22px;padding:14px;margin-top:10px}
+.cal .g{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.cal .h{font-size:11px;font-weight:600;color:var(--label3);text-align:center}
+.cal .c{aspect-ratio:1;border-radius:10px;background:var(--fill);display:grid;place-items:center}
+.cal .c.ok{background:var(--soft)}
+.cal .c .fl{width:13px;height:16px}
+.cal .c.t{box-shadow:inset 0 0 0 1.5px var(--accent)}
+.cal .c.f{opacity:.35}
+
+/* tab bar */
+.tabbar{position:fixed;z-index:15;left:50%;bottom:calc(env(safe-area-inset-bottom) + 10px);transform:translateX(-50%);width:min(380px,calc(100% - 40px));
+  display:grid;grid-template-columns:repeat(4,1fr);padding:4px;border-radius:30px}
+.tabbar .lens{position:absolute;top:4px;bottom:4px;left:4px;border-radius:26px;background:var(--soft);transition:transform .35s var(--ease)}
+.tab{position:relative;z-index:1;height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:10px;font-weight:600;color:var(--label2);transition:color .25s}
+.tab svg{width:22px;height:22px}
+.tab.on{color:var(--ink)}
+
+/* sheet */
+.scrim{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.28);opacity:0;pointer-events:none;transition:opacity .3s}
+.scrim.on{opacity:1;pointer-events:auto}
+.sheet{position:fixed;z-index:21;left:0;right:0;bottom:0;margin:0 auto;max-width:640px;border-radius:28px 28px 0 0;background:var(--bg);
+  padding:8px 20px calc(env(safe-area-inset-bottom) + 24px);max-height:90vh;max-height:90dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;
+  transform:translateY(105%);transition:transform .38s var(--ease);box-shadow:0 -10px 40px rgba(0,0,0,.12)}
+.sheet.on{transform:translateY(0)}
+.grab{width:36px;height:5px;border-radius:3px;background:var(--label3);margin:4px auto 10px}
+.close{position:absolute;right:14px;top:14px;width:30px;height:30px;border-radius:50%;background:var(--fill);display:grid;place-items:center;color:var(--label2)}
+.sheet .pic{height:200px;border-radius:22px;background:var(--fill);display:grid;place-items:center;margin-top:6px}
+.sheet .pic img{height:176px;width:70%;object-fit:contain}
+.sheet .b{font-size:13px;font-weight:500;color:var(--label2);margin-top:14px}
+.sheet h2{font-size:24px;font-weight:700;letter-spacing:-.02em;line-height:1.2}
+.form{border-radius:18px;background:var(--card-solid);margin-top:14px;overflow:hidden}
+.fld{display:grid;grid-template-columns:110px 1fr;align-items:center;min-height:46px;padding:0 14px;position:relative}
+.fld+.fld::before{content:"";position:absolute;top:0;left:14px;right:0;height:.5px;background:var(--sep)}
+.fld label{font-size:15px;color:var(--label)}
+.fld input{border:0;background:none;outline:none;text-align:right;width:100%;height:44px;color:var(--label2)}
+.fld input:focus{color:var(--label)}
+.sfx{display:flex;align-items:center;gap:4px}.sfx i{font-style:normal;color:var(--label2)}
+.fld input[type=date]{-webkit-appearance:none;appearance:none;display:block;min-height:44px;line-height:44px}
+.fld input::-webkit-date-and-time-value{text-align:right}
+.fld.ta{grid-template-columns:1fr;padding:10px 14px}
+.fld textarea{border:0;background:none;outline:none;resize:none;width:100%;min-height:64px;line-height:1.4;padding-top:2px}
+.saved{font-size:12px;color:var(--label3);text-align:right;margin-top:6px;height:16px;transition:opacity .3s;opacity:0}
+.saved.on{opacity:1}
+.sec{margin-top:16px}
+.sec b{display:block;font-size:13px;font-weight:600;color:var(--label2);text-transform:uppercase;letter-spacing:.03em;margin-bottom:4px}
+.sec p{font-size:15px;line-height:1.45}
+
+/* toast */
+.toast{position:fixed;z-index:30;left:50%;top:calc(env(safe-area-inset-top) + 14px);transform:translate(-50%,-20px);opacity:0;pointer-events:none;
+  display:flex;align-items:center;gap:10px;padding:10px 18px 10px 12px;border-radius:24px;transition:opacity .3s,transform .35s var(--ease)}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+.toast .fl{width:20px;height:25px}
+.toast b{font-size:15px;font-weight:600}
+.toast span{font-size:13px;color:var(--label2);display:block}
+
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+
+/* ---------- v5 additions ---------- */
+.card{border-radius:22px;margin-top:12px}
+.uv{padding:16px 18px;cursor:pointer}
+.uv .top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.uv .lbl{font-size:13px;font-weight:600;color:var(--label2);display:flex;align-items:center;gap:6px}
+.uv .lbl svg{width:15px;height:15px;color:var(--ink)}
+.uv .big{display:flex;align-items:baseline;gap:8px;margin-top:4px}
+.uv .big b{font-size:34px;font-weight:700;letter-spacing:-.02em;line-height:1}
+.uv .big span{font-size:15px;font-weight:600;color:var(--ink)}
+.uv .side{text-align:right;font-size:13px;color:var(--label2);line-height:1.45}
+.uv .side b{color:var(--label);font-weight:600}
+.bars{display:grid;grid-template-columns:repeat(14,1fr);gap:4px;align-items:end;height:44px;margin-top:14px}
+.bars i{display:block;border-radius:3px;background:var(--fill);min-height:3px;transition:height .4s var(--ease)}
+.bars i.on{background:var(--accent)}
+.bars i.now{box-shadow:0 0 0 1.5px var(--ink)}
+.hours{display:flex;justify-content:space-between;font-size:10px;color:var(--label3);margin-top:4px;font-variant-numeric:tabular-nums}
+.uv .tip{font-size:13px;line-height:1.4;color:var(--label2);margin-top:12px;padding-top:12px;border-top:.5px solid var(--sep)}
+.uv .days3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.uv .days3 div{border-radius:12px;background:var(--fill);padding:8px 10px;font-size:12px;color:var(--label2)}
+.uv .days3 b{display:block;font-size:17px;color:var(--label);font-weight:600;margin-top:1px}
+
+/* score */
+.score{padding:18px;display:grid;grid-template-columns:96px 1fr;gap:18px;align-items:center;cursor:pointer}
+.sring{width:96px;height:96px;position:relative;display:grid;place-items:center}
+.sring svg{position:absolute;inset:0;transform:rotate(-90deg)}
+.sring .arc{transition:stroke-dashoffset .8s var(--ease)}
+.sring b{font-size:30px;font-weight:700;letter-spacing:-.02em;line-height:1}
+.sring small{display:block;font-size:11px;color:var(--label2);text-align:center;margin-top:2px}
+.score h3{font-size:17px;font-weight:600}
+.score .sub{font-size:13px;color:var(--label2);margin-top:2px}
+.meter{margin-top:8px}
+.meter .r{display:grid;grid-template-columns:78px 1fr 28px;gap:8px;align-items:center;font-size:12px;color:var(--label2);margin-top:5px}
+.meter .t{height:5px;border-radius:3px;background:var(--fill);overflow:hidden}
+.meter .t i{display:block;height:100%;border-radius:3px;background:var(--accent);transition:width .8s var(--ease)}
+.meter .r b{font-weight:600;color:var(--label);text-align:right;font-variant-numeric:tabular-nums}
+.pc .stage{position:relative}
+.note10{position:absolute;top:8px;right:8px;font-size:12px;font-weight:700;padding:3px 8px;border-radius:99px;background:var(--card-solid);color:var(--ink);box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.rate{display:flex;align-items:center;gap:14px;border-radius:18px;background:var(--card-solid);padding:14px 16px;margin-top:14px}
+.rate .n{font-size:30px;font-weight:700;letter-spacing:-.02em;color:var(--ink);line-height:1}
+.rate .n small{font-size:14px;color:var(--label3);font-weight:600}
+.rate p{font-size:13px;color:var(--label2);line-height:1.4}
+.pl{margin-top:10px;display:grid;gap:6px}
+.pl div{display:grid;grid-template-columns:18px 1fr;gap:6px;font-size:14px;line-height:1.4}
+.pl .p{color:var(--ink);font-weight:700}
+.pl .m{color:var(--label3);font-weight:700}
+.inci{font-size:12px;line-height:1.5;color:var(--label3);margin-top:10px}
+
+/* progress tab */
+.lvl{padding:16px 18px;margin-top:14px}
+.lvl .top{display:flex;justify-content:space-between;align-items:baseline}
+.lvl h3{font-size:17px;font-weight:600}
+.lvl .xp{font-size:13px;color:var(--label2);font-variant-numeric:tabular-nums}
+.lvl .t{height:8px;border-radius:4px;background:var(--fill);margin-top:10px;overflow:hidden}
+.lvl .t i{display:block;height:100%;border-radius:4px;background:var(--accent);transition:width .8s var(--ease)}
+.lvl p{font-size:12px;color:var(--label3);margin-top:8px}
+.badges{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:0}
+.bdg{border-radius:20px;padding:14px 8px 12px;display:flex;flex-direction:column;align-items:center;text-align:center;cursor:pointer}
+.medal{width:62px;height:62px;position:relative;display:grid;place-items:center}
+.medal svg.pr{position:absolute;inset:0;transform:rotate(-90deg)}
+.medal .core{width:50px;height:50px;border-radius:50%;display:grid;place-items:center;background:var(--fill);color:var(--label3)}
+.medal .core svg{width:24px;height:24px}
+.bdg.won .core{background:linear-gradient(160deg,var(--fl1),var(--accent));color:#fff;box-shadow:0 6px 14px -6px var(--accent)}
+.bdg b{font-size:12px;font-weight:600;line-height:1.25;margin-top:8px}
+.bdg span{font-size:11px;color:var(--label3);margin-top:2px;font-variant-numeric:tabular-nums}
+.bdg.won span{color:var(--ink)}
+.bsheet{text-align:center;padding-top:10px}
+.bsheet .medal{width:110px;height:110px;margin:6px auto 0}
+.bsheet .medal .core{width:90px;height:90px}
+.bsheet .medal .core svg{width:42px;height:42px}
+.bsheet h2{margin-top:14px}
+.bsheet p{font-size:15px;line-height:1.45;color:var(--label2);margin-top:8px}
+.bsheet .prog{font-size:13px;font-weight:600;color:var(--ink);margin-top:12px}
+.toast .ic{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(160deg,var(--fl1),var(--accent));color:#fff}
+.toast .ic svg{width:15px;height:15px}
+
+</style>
+</head>
+<body>
+<main class="wrap">
+  <section class="view on" data-v="today">
+    <div class="lt">
+      <div><div class="kicker" id="kicker"></div><h1 id="title">Aujourd'hui</h1></div>
+      <button class="pill glass" id="pill" aria-label="Série"></button>
+    </div>
+    <nav class="days glass" id="days"><div class="dsel" id="dsel"></div></nav>
+    <div class="sum glass" id="sum"></div>
+    <div class="card uv glass" id="uv"></div>
+    <div class="seg" id="seg" data-v="matin"><div class="knob"></div><button data-v="matin">Matin</button><button data-v="soir">Soir</button></div>
+    <div class="list glass" id="steps"></div>
+    <div class="hint glass" id="hint"></div>
+  </section>
+
+  <section class="view" data-v="week">
+    <div class="lt"><div><div class="kicker">Ton rythme</div><h1>Semaine</h1></div></div>
+    <div class="shave glass" id="shave"></div>
+    <div class="sh">Cette semaine</div>
+    <div class="list glass" id="week" style="margin-top:0"></div>
+    <div class="sh">Bon à savoir</div>
+    <div class="list glass" id="rules" style="margin-top:0"></div>
+    <div class="sh">Sauvegarde</div>
+    <div class="list glass" id="backup" style="margin-top:0"></div>
+    <p class="note">Planning prudent construit à partir de tes produits. Suis les notices et adapte à la tolérance de ta peau. Si les boutons ou rougeurs persistent, montre-les à un médecin ou un dermatologue.</p>
+  </section>
+
+  <section class="view" data-v="prod">
+    <div class="lt"><div><div class="kicker">Ton étagère</div><h1>Produits</h1></div></div>
+    <div class="card score glass" id="score"></div>
+    <div class="grid" id="grid"></div>
+    <p class="note">Notes calculées à partir des listes d'ingrédients publiées (INCI) et de tes objectifs : imperfections, marques, peau rasée. C'est une estimation, pas un avis médical.</p>
+  </section>
+
+  <section class="view" data-v="prog">
+    <div class="lt"><div><div class="kicker">Régularité</div><h1>Progrès</h1></div></div>
+    <div id="progView"></div>
+  </section>
+</main>
+
+<div class="tabbar glass" id="tabbar">
+  <div class="lens" id="lens"></div>
+  <button class="tab on" data-t="today"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c3 4.4 6.5 7.8 6.5 11.7a6.5 6.5 0 0 1-13 0C5.5 10.8 9 7.4 12 3Z"/></svg>Aujourd'hui</button>
+  <button class="tab" data-t="week"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Semaine</button>
+  <button class="tab" data-t="prod"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6v3.5H9zM8 6.5h8a2 2 0 0 1 2 2V19a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V8.5a2 2 0 0 1 2-2Z"/></svg>Produits</button>
+  <button class="tab" data-t="prog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="9" r="5.5"/><path d="M8.5 13.5 7 21l5-2.5 5 2.5-1.5-7.5"/></svg>Progrès</button>
+</div>
+
+<div class="scrim" id="scrim"></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true"></div>
+<div class="toast glass" id="toast"></div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <linearGradient id="fg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--fl1)"/><stop offset="1" style="stop-color:var(--fl2)"/></linearGradient>
+</defs></svg>
+
+<script>
+/* ================= icons ================= */
+const sv=(p,o)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${(o&&o.w)||1.8}" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+const IC={
+ drop:sv('<path d="M12 3c3 4.4 6.5 7.8 6.5 11.7a6.5 6.5 0 0 1-13 0C5.5 10.8 9 7.4 12 3Z"/>'),
+ razor:sv('<rect x="4" y="3.5" width="16" height="5" rx="1.6"/><path d="M12 8.5v3M10.3 11.5h3.4l-.6 9h-2.2z"/>'),
+ timer:sv('<circle cx="12" cy="13.5" r="7.5"/><path d="M12 13.5V9.5M10 2.5h4"/>'),
+ cal:sv('<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',{w:2}),
+ sun:sv('<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/>',{w:2}),
+ shield:sv('<path d="M12 3l7 3v5.5c0 4.3-3 8-7 9.5-4-1.5-7-5.2-7-9.5V6z"/><path d="m9 12 2 2 4-4"/>',{w:2}),
+ umbrella:sv('<path d="M3 12a9 9 0 0 1 18 0z"/><path d="M12 12v6a2 2 0 0 0 4 0"/>',{w:2}),
+ flame:sv('<path d="M12 3c1 3.8 5.5 6.2 6.3 10.2.9 4.3-2 7.8-6.3 7.8s-7.2-3.5-6.3-7.8c.4-1.9 1.6-3 2.3-4.6 1.1 1.1 1.5 2.2 1.5 3.4C11.3 9.6 10.9 6.4 12 3Z"/>',{w:2}),
+ star:sv('<path d="m12 3 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 17l-5.4 2.8 1.1-6.1L3.2 9.4l6.1-.8z"/>',{w:2}),
+ moon:sv('<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/>',{w:2}),
+ shelf:sv('<path d="M4 20h16M6 20V9h4v11M10 20V5h4v15M15 20l1.5-11 3.5.6-1.5 10.4"/>',{w:2}),
+ hour:sv('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',{w:2}),
+ check:sv('<path d="m5 12.5 4.5 4.5L19 7.5"/>',{w:2.4}),
+ sparkle:sv('<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',{w:2})
+};
+const FL='<svg class="fl" viewBox="0 0 24 30"><path d="M12 1c1.2 4.6 6.5 7.6 8.6 12.6 2.4 5.8-1.2 14.4-8.6 14.4S1 21.4 3.4 15.6c1-2.4 2.8-3.4 3.4-6 1.6 1.6 2 3 2 4.6C11.4 11 10.6 6 12 1Z" fill="url(#fg)"/></svg>';
+const CHEV='<svg class="chev" viewBox="0 0 8 13" fill="none"><path d="M1.5 1.5l5 5-5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const CLOSE='<button class="close" aria-label="Fermer"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M1 1l8 8M9 1L1 9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>';
+
+/* ================= products + ingredient ratings ================= */
+const P={
+ water:{icon:"drop"}, razor:{icon:"razor"}, pause:{icon:"timer"},
+ cerave:{b:"CeraVe",n:"Gel Moussant",img:"img/cerave.webp",w:1,score:9.0,
+  verdict:"Nettoyant très doux et bien pensé pour une peau à imperfections qui se rase.",
+  pros:["Tensioactifs doux (cocamidopropyl hydroxysultaine, sodium cocoyl glycinate)","3 céramides, cholestérol, phytosphingosine : barrière respectée","Niacinamide et acide hyaluronique","Sans parfum"],
+  cons:["Phénoxyéthanol comme conservateur (sans souci chez l'adulte)"],
+  inci:"Aqua, Cocamidopropyl Hydroxysultaine, Glycerin, … Propylene Glycol, Sodium Cocoyl Glycinate, PEG-120 Methyl Glucose Dioleate, Sodium Chloride, Acrylates Copolymer, Citric Acid, Capryloyl Glycine, Caprylyl Glycol, Sodium Hydroxide, Niacinamide, Disodium EDTA, Sodium Hyaluronate, Sodium Lauroyl Lactylate, Ceramide NP, Phenoxyethanol, Ceramide AP, Phytosphingosine, Cholesterol, Xanthan Gum, Carbomer, Ethylhexylglycerin, Ceramide EOP.",
+  role:"Nettoyant doux pour peaux normales à grasses, sans actif exfoliant.",
+  how:"Chaque soir sous la douche, en dernier : eau tiède pour le visage, masser 30 s, rincer, sécher en tamponnant.",
+  care:"L'eau chaude sur le visage dessèche et rougit : tiède pour cette étape."},
+ retinol:{b:"CeraVe",n:"Sérum Rétinol Anti-Marques",img:"img/retinol.webp",w:1.5,score:8.5,
+  verdict:"Rétinol encapsulé bien entouré : efficace sur les marques, avec de quoi apaiser.",
+  pros:["Rétinol encapsulé, libéré progressivement","Niacinamide et réglisse (dipotassium glycyrrhizate), apaisants","3 céramides, cholestérol, acide hyaluronique","Sans parfum"],
+  cons:["Dosage de rétinol non communiqué","Contient un peu d'alcool et de la diméthicone"],
+  inci:"Aqua, Propanediol, Dimethicone, Cetearyl Ethylhexanoate, Niacinamide, Ammonium Polyacryloyldimethyl Taurate, … Retinol, Ceramide NP/AP/EOP, Cholesterol, Sodium Hyaluronate, Dipotassium Glycyrrhizate, Phenoxyethanol, Alcohol, Pentylene Glycol, Phytosphingosine, Xanthan Gum, Polysorbate 20, Ethylhexylglycerin.",
+  role:"Accélère le renouvellement cellulaire : estompe les marques post-boutons et lisse le grain de peau. Résultats en 8 à 12 semaines.",
+  how:"Lundi et samedi soir, 20 min après la douche, sur peau sèche. Une pression pour tout le visage, éviter ailes du nez, commissures et contour des yeux.",
+  care:"Jamais le soir d'un rasage : l'app le décale au lendemain. Si ça tiraille : Avène → rétinol → Avène."},
+ aza:{b:"Aroma-Zone",n:"Sérum acide azélaïque 10 %",img:"img/azelaic.webp",w:1.5,score:9.0,
+  verdict:"Formule courte et dosée à 10 % : excellent rapport efficacité-tolérance.",
+  pros:["10 % d'acide azélaïque : boutons, rougeurs, marques","11 ingrédients seulement","Sans parfum ni alcool","Écorce de saule noir et acide hyaluronique"],
+  cons:["Durée après ouverture courte : 9 mois","Peut picoter les premières semaines"],
+  inci:"Aqua, Azelaic Acid, Pentylene Glycol, Propanediol, Salix Nigra Bark Extract, Silica, Sodium Hyaluronate, Astragalus Gummifer Gum, Xanthan Gum, Phytic Acid, Sodium Hydroxide.",
+  role:"Acide azélaïque 10 % : régule le sébum, calme les rougeurs, aide sur les marques.",
+  how:"Mardi et vendredi matin, quelques gouttes sur peau sèche, 2 min avant le SVR.",
+  care:"Sauté le matin qui suit un rasage. Note la date d'ouverture : à utiliser dans les 9 mois."},
+ avene:{b:"Avène",n:"Hydrance Riche",img:"img/avene.webp",w:1.5,score:6.5,
+  verdict:"Hydrate et répare bien, mais parfumée et riche pour une peau à imperfections.",
+  pros:["Glycérine, beurre de karité, huile de carthame","Bêta-sitostérol, bon pour la barrière","Confort après rasage"],
+  cons:["Contient du parfum","Texture riche (karité, isohexadécane) qui peut boucher les pores, surtout autour de la bouche","Antioxydant BHT"],
+  inci:"Water, Glycerin, Isohexadecane, Dimethicone, Cetearyl Alcohol, Carthamus Tinctorius Seed Oil, Isocetyl Stearoyl Stearate, PEG-100 Stearate, 1,2-Hexanediol, Butyrospermum Parkii Butter, Cetearyl Glucoside, Benzoic Acid, Beta-Sitosterol, BHT, Disodium EDTA, Fragrance, Polyacrylate-13, Polyisobutene, Polysorbate 20, Sodium Hydroxide, Sorbitan Isostearate, Xanthan Gum.",
+  role:"Répare et protège la barrière cutanée la nuit.",
+  how:"Le soir, couche fine. Plus généreuse après le rasage. Pas le matin : le SVR hydrate déjà.",
+  care:"Si la zone T brille ou si les petits boutons autour de la bouche s'aggravent, réduis la quantité sur ces zones."},
+ svr:{b:"SVR",n:"Sun Secure Lait SPF50+",img:"img/svr.webp",w:1.5,score:7.5,
+  verdict:"Filtres modernes et photostables, mais version parfumée.",
+  pros:["4 filtres photostables (Tinosorb S, Uvinul A Plus, Uvinul T 150, Iscotrizinol)","Niacinamide et vitamine E","Résiste à l'eau, hydrate assez pour remplacer la crème"],
+  cons:["Contient du parfum (une version sans parfum existe)","Lait plutôt riche pour le visage"],
+  inci:"Aqua, Diisopropyl Adipate, Diethylamino Hydroxybenzoyl Hexyl Benzoate, Dicaprylyl Ether, Silica, Ethylhexyl Triazone, C12-15 Alkyl Benzoate, Bis-Ethylhexyloxyphenol Methoxyphenyl Triazine, Hydrogenated Vegetable Oil, Diethylhexyl Butamido Triazone, … Niacinamide, … Parfum, … Glycerin, Tocopherol, … Lecithin, Lepidium Sativum Sprout Extract.",
+  role:"Protection solaire hydratante : elle remplace la crème le matin et empêche les marques de foncer.",
+  how:"Chaque matin, même en hiver : 2 longueurs de doigt pour visage et cou.",
+  care:"Renouveler après sport ou transpiration."},
+ vichy:{b:"Vichy",n:"UV-Aqua Stick SPF50+",img:"img/vichy.webp",w:1,score:8.0,
+  verdict:"Stick de retouche propre et efficace, à garder pour les zones exposées.",
+  pros:["4 filtres photostables","Sans parfum ni alcool","Squalane, vitamine E, astaxanthine (algue)"],
+  cons:["Base huileuse (octyldodécanol) : en retouche ciblée plutôt que sur tout le visage"],
+  inci:"Octyldodecanol, Isoamyl Laurate, Diethylamino Hydroxybenzoyl Hexyl Benzoate, Triheptanoin, Dibutyl Lauroyl Glutamide, Dibutyl Ethylhexanoyl Glutamide, Bis-Ethylhexyloxyphenol Methoxyphenyl Triazine, Ethylhexyl Triazone, Diethylhexyl Butamido Triazone, Caprylic/Capric Triglyceride, Haematococcus Pluvialis Extract, Squalane, Tocopherol.",
+  role:"Retouche de protection dans la journée.",
+  how:"Quand l'UV dépasse 3, toutes les 2 h dehors : 3–4 passages sur nez, pommettes, front, oreilles.",
+  care:"Complète le SVR du matin, ne le remplace pas."},
+ argile:{b:"Cattier",n:"Argile Verte Ultra-Ventilée",img:"img/argile.webp",w:.5,score:7.5,
+  verdict:"Pure et efficace sur le sébum, mais desséchante : à doser.",
+  pros:["100 % minérale : illite, kaolin, montmorillonite","Absorbe l'excès de sébum","Sans conservateur ni parfum"],
+  cons:["Dessèche si on la laisse sécher","Aucun ingrédient hydratant : 1 fois par semaine maximum"],
+  inci:"Illite, Kaolin, Montmorillonite.",
+  role:"Masque purifiant hebdomadaire.",
+  how:"Mélanger un peu d'argile et d'eau dans un bol non métallique. Couche fine, 5 à 10 min, rincer avant qu'elle sèche.",
+  care:"À sauter si la peau tiraille."},
+ patch:{b:"Hero",n:"Mighty Patch Original",img:"img/patch.webp",w:.5,score:9.0,
+  verdict:"Hydrocolloïde simple, sans actif : fait exactement ce qu'il promet.",
+  pros:["Hydrocolloïde (cellulose gum), sans actif ni parfum","Stérile, fin, tient la nuit","T'empêche de toucher le bouton"],
+  cons:["Uniquement pour les boutons à tête blanche","Inefficace sur les boutons profonds"],
+  inci:"Hydrocolloïde : Cellulose Gum, Styrene Isoprene Styrene Block Copolymer, Polyisobutylene, Petroleum Resin ; film polyuréthane.",
+  role:"Patch de nuit : absorbe un bouton superficiel en 6 à 8 h.",
+  how:"Sur un bouton à tête blanche, peau propre et sèche, avant la crème. Retirer le matin quand il a blanchi.",
+  care:"Pas sur une zone juste rasée ni sous l'argile."}
+};
+const ORDER=["cerave","retinol","aza","avene","svr","vichy","argile","patch"];
+const fr1=n=>n.toFixed(1).replace(".",",");
+
+/* ================= store & bridge ================= */
+const NB=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.store;
+const NS=window.__STORE||{};
+const S={raw(k){if(k in NS)return NS[k];try{return localStorage.getItem(k)}catch(e){return null}},
+ g(k,d){try{const v=this.raw(k);return v==null?(d===undefined?[]:d):JSON.parse(v)}catch(e){return d===undefined?[]:d}},
+ s(k,v){const j=JSON.stringify(v);NS[k]=j;try{localStorage.setItem(k,j)}catch(e){}if(NB)try{NB.postMessage({k:k,v:j})}catch(e){}}};
+const msg=(n,b)=>{const h=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers[n];if(h)try{h.postMessage(b)}catch(e){}};
+const hap=t=>msg("haptic",t);
+
+/* ================= dates ================= */
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const dk=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+const pk=s=>{const [y,m,d]=s.split("-").map(Number);return new Date(y,m-1,d)};
+const add=(d,n)=>{const x=new Date(d.getFullYear(),d.getMonth(),d.getDate());x.setDate(x.getDate()+n);return x};
+const wd=d=>(d.getDay()+6)%7;
+const FRI=4,DN=["Lundi","Mardi","Mercredi","Jeudi","Vendredi","Samedi","Dimanche"];
+const fmt=(d,o)=>d.toLocaleDateString("fr-FR",o||{weekday:"short",day:"numeric",month:"short"});
+let today=wd(new Date()),sel=today,part=new Date().getHours()>=15?"soir":"matin",tab="today";
+const dt=i=>add(new Date(),i-today);
+
+/* ================= shaving plan ================= */
+const shaves=()=>S.g("rp2-shaves");
+const interval=()=>S.g("rp2-shave-int",4);
+function nextFrom(d){const I=interval();for(const n of [I,I===4?5:4]){const x=add(d,n);if(wd(x)!==FRI)return x}return add(d,I+1)}
+function plan(){
+  const t=dk(new Date()),rec=shaves().filter(s=>s<=t).sort();let n;
+  if(rec.length){n=nextFrom(pk(rec[rec.length-1]));if(dk(n)<t){n=new Date();if(wd(n)===FRI)n=add(n,1)}}
+  else{n=new Date();if(wd(n)===FRI)n=add(n,1)}
+  const out=new Set();if(rec.length&&rec[rec.length-1]===t)out.add(t);
+  let c=add(n,0);for(let i=0;i<30;i++){out.add(dk(c));c=nextFrom(c)}return out}
+let PLAN=plan();
+function isShave(d){const s=dk(d),t=dk(new Date());if(s<t)return shaves().includes(s);return shaves().includes(s)||PLAN.has(s)}
+function lastShave(){const t=dk(new Date()),r=shaves().filter(s=>s<=t).sort();return r.length?pk(r[r.length-1]):null}
+function nextShave(){const t=dk(new Date());const f=[...PLAN].filter(s=>s>t||(s===t&&!shaves().includes(t))).sort();return f.length?pk(f[0]):null}
+
+/* ================= weather / UV ================= */
+let WX=S.g("rp2-wx",null);
+const uvCat=u=>u<3?"Faible":u<6?"Modéré":u<8?"Élevé":u<11?"Très élevé":"Extrême";
+function uvMaxFor(d){if(!WX||!WX.daily)return null;const i=WX.daily.time.indexOf(dk(d));return i<0?null:WX.daily.uv_index_max[i]}
+window.__weather=(j,city)=>{try{WX={daily:j.daily,hourly:j.hourly,current:j.current,city:city||(WX&&WX.city)||"",at:Date.now()};S.s("rp2-wx",WX);uv();if(tab==="today")steps()}catch(e){}};
+function uv(){
+  const box=$("#uv"),d=dt(sel),k=dk(d);
+  if(!WX||!WX.daily){box.innerHTML=`<div class="top"><div><div class="lbl">${IC.sun}Indice UV</div><p style="font-size:14px;color:var(--label2);margin-top:6px">${window.__NATIVE?"Récupération de la météo…":"Les UV s'affichent dans l'app Rituel, avec ta position."}</p></div></div>`;return}
+  const mx=uvMaxFor(d);const isT=k===dk(new Date());
+  const hrs=[];(WX.hourly.time||[]).forEach((t,i)=>{if(t.slice(0,10)===k){const h=+t.slice(11,13);if(h>=7&&h<=20)hrs.push([h,WX.hourly.uv_index[i]])}});
+  const top=Math.max(3,...hrs.map(h=>h[1]));const peak=hrs.reduce((a,b)=>b[1]>a[1]?b:a,[12,-1]);
+  const nowH=new Date().getHours(),ch=hrs.find(x=>x[0]===nowH),cur=isT?(ch?ch[1]:0):null;
+  const bars=hrs.map(([h,v])=>`<i class="${v>=3?"on":""} ${isT&&h===nowH?"now":""}" style="height:${Math.max(3,v/top*44)}px"></i>`).join("");
+  const days3=(WX.daily.time||[]).slice(0,3).map((t,i)=>`<div>${i===0?"Auj.":fmt(pk(t),{weekday:"short"})}<b>${Math.round(WX.daily.uv_index_max[i])}</b></div>`).join("");
+  const tip=mx==null?"":mx<3?"UV faible : le SVR du matin suffit. Retouche seulement si tu passes plusieurs heures dehors.":mx<6?`Pic vers ${peak[0]} h : retouche le Vichy toutes les 2 h si tu es dehors.`:`UV élevés, pic vers ${peak[0]} h : retouche toutes les 2 h, ombre entre 12 h et 16 h. Avec le rétinol et l'azélaïque, ta peau marque plus vite.`;
+  box.innerHTML=`<div class="top"><div><div class="lbl">${IC.sun}Indice UV${WX.city?" · "+WX.city:""}</div>
+    <div class="big"><b class="num">${mx==null?"—":Math.round(cur!=null?cur:mx)}</b><span>${mx==null?"":uvCat(cur!=null?cur:mx)}</span></div></div>
+    <div class="side">${cur!=null?`Max du jour <b>${Math.round(mx)}</b><br>`:mx!=null?`Max <b>${Math.round(mx)}</b><br>`:""}${peak[1]>0?`Pic vers <b>${peak[0]} h</b>`:""}</div></div>
+    ${hrs.length?`<div class="bars">${bars}</div><div class="hours"><span>7 h</span><span>12 h</span><span>17 h</span><span>20 h</span></div>`:""}
+    <div class="days3">${days3}</div>${tip?`<div class="tip">${tip}</div>`:""}`;
+}
+$("#uv").onclick=()=>{msg("weather",1);hap("soft")};
+
+/* ================= routine engine ================= */
+const TPL=[{a:"retinol"},{a:null,aza:1},{a:"argile"},{a:null},{a:null,aza:1},{a:"retinol"},{a:null}];
+const NAME={retinol:"Rétinol",argile:"Masque argile"};
+function routine(d){
+  const T=TPL[wd(d)],sh=isShave(d),prev=add(d,-1),prevSh=isShave(prev),pa=TPL[wd(prev)].a;
+  let a=T.a,moved=false,dropped=null;
+  if(sh){if(a)dropped=a;a=null}else if(!a&&prevSh&&pa){a=pa;moved=true}
+  const aza=T.aza&&!prevSh,mx=uvMaxFor(d);
+  const shower={p:"cerave",t:"Douche + Gel Moussant",d:"Visage en dernier, à l'eau tiède. Sécher en tamponnant."};
+  const pause={p:"pause",t:"Laisser sécher",d:"Peau chaude après la douche : 20 min avant l'actif.",timer:20};
+  const cream=x=>({p:"avene",t:"Avène Hydrance Riche",d:x||"Couche fine."});
+  const matin=[{p:"water",t:"Eau tiède",d:"Rinçage, sécher en tamponnant."}];
+  if(aza)matin.push({p:"aza",t:"Azélaïque Aroma-Zone",d:"Quelques gouttes, 2 min avant le SVR.",tag:"Actif"});
+  matin.push({p:"svr",t:"SVR SPF50+",d:"2 longueurs de doigt. Il hydrate : pas de crème."});
+  matin.push({p:"vichy",t:"Vichy Stick",d:mx==null?"Retouche vers midi.":mx>=3?`UV ${Math.round(mx)} : retouche toutes les 2 h dehors.`:`UV ${Math.round(mx)} : retouche si tu sors longtemps.`});
+  let soir=[shower],th,note;
+  if(sh){soir.push({p:"razor",t:"Rasage",d:"Juste après la douche. Sens du poil, lame propre, eau fraîche.",shave:1},cream("Généreuse sur la zone rasée."));
+    th="Rasage";note=dropped?`${NAME[dropped]} décalé à demain : pas d'actif sur peau rasée.`:"Rasage après la douche, puis on répare. Aucun actif ce soir."}
+  else if(a==="retinol"){soir.push(pause,{p:"retinol",t:"Rétinol CeraVe",d:"Une pression. Éviter yeux, nez, commissures.",tag:"Actif"},cream());
+    th="Rétinol";note=moved?"Décalé d'hier à cause du rasage.":"On travaille les marques et le grain de peau."}
+  else if(a==="argile"){soir.push({p:"argile",t:"Masque argile",d:"Couche fine, 5–10 min, rincer avant qu'elle sèche.",tag:"Hebdo"},cream());
+    th="Masque argile";note=moved?"Décalé d'hier à cause du rasage.":"Sébum régulé, pores nets."}
+  else{soir.push(cream("Couche généreuse."));th="Récupération";note="Aucun actif : la barrière se répare."}
+  if(aza&&!sh&&!a)th="Azélaïque & récup";
+  if(T.aza&&prevSh)note+=" Pas d'azélaïque ce matin, après le rasage d'hier.";
+  return {matin,soir,th,note,sh,a,aza}
+}
+const key=d=>"rp2-"+dk(d)+"-"+part;
+const doneOf=(d,p)=>S.g("rp2-"+dk(d)+"-"+p);
+const partDone=(d,p)=>doneOf(d,p).length>=routine(d)[p].length;
+const dayDone=d=>partDone(d,"matin")&&partDone(d,"soir");
+function streak(){let d=new Date(),n=0;if(!dayDone(d))d=add(d,-1);while(n<3000&&dayDone(d)){n++;d=add(d,-1)}return n}
+function best(n){const b=Math.max(S.g("rp2-best",0),n);if(b!==S.g("rp2-best",0))S.s("rp2-best",b);return b}
+
+/* ================= history, XP, badges ================= */
+function history(){
+  const T=new Date(),out=[];let start=add(T,-399);
+  for(let i=0;i<400;i++){const d=add(start,i),m=doneOf(d,"matin"),s=doneOf(d,"soir");
+    if(!m.length&&!s.length){out.push(null);continue}
+    const r=routine(d),has=(list,arr,p)=>list.some((x,j)=>x.p===p&&arr.includes(j));
+    out.push({d,mOk:m.length>=r.matin.length,sOk:s.length>=r.soir.length,n:m.length+s.length,
+      spf:has(r.matin,m,"svr"),vichy:has(r.matin,m,"vichy"),ret:has(r.soir,s,"retinol")})}
+  return out}
+const run=(h,f)=>{let b=0,c=0;h.forEach(x=>{if(x&&f(x)){c++;b=Math.max(b,c)}else c=0});return b};
+const count=(h,f)=>h.filter(x=>x&&f(x)).length;
+const LV=[[0,"Débutant"],[150,"Curieux"],[400,"Régulier"],[800,"Assidu"],[1400,"Discipliné"],[2200,"Expert"],[3200,"Maître"],[4500,"Légende"]];
+function xpOf(h){return h.reduce((a,x)=>a+(x?x.n*10+(x.mOk&&x.sOk?25:0):0),0)}
+function level(xp){let i=0;while(i<LV.length-1&&xp>=LV[i+1][0])i++;return {i,name:LV[i][1],from:LV[i][0],to:i<LV.length-1?LV[i+1][0]:null}}
+function shaveRun(){const s=shaves().sort();let n=0;s.forEach((x,i)=>{if(i===0||(pk(x)-pk(s[i-1]))/864e5>=4)n++});return n}
+const BADGES=[
+ {id:"first",t:"Premier rituel",i:"sparkle",goal:1,d:"Valide une journée complète, matin et soir.",v:h=>count(h,x=>x.mOk&&x.sOk)},
+ {id:"barrier",t:"Barrière cutanée protégée",i:"shield",goal:7,d:"7 soirs d'affilée avec la routine du soir complète : nettoyage doux, aucun actif sur peau rasée, Avène pour sceller.",v:h=>run(h,x=>x.sOk)},
+ {id:"uv",t:"Bouclier UV",i:"umbrella",goal:14,d:"14 matins d'affilée avec le SVR SPF50+.",v:h=>run(h,x=>x.spf)},
+ {id:"s7",t:"Série de 7",i:"flame",goal:7,d:"7 jours complets d'affilée.",v:h=>run(h,x=>x.mOk&&x.sOk)},
+ {id:"s30",t:"Série de 30",i:"flame",goal:30,d:"30 jours complets d'affilée.",v:h=>run(h,x=>x.mOk&&x.sOk)},
+ {id:"s100",t:"Série de 100",i:"star",goal:100,d:"100 jours complets d'affilée.",v:h=>run(h,x=>x.mOk&&x.sOk)},
+ {id:"retinol",t:"Patience rétinol",i:"moon",goal:16,d:"16 soirs de rétinol cochés, soit environ 8 semaines : le temps qu'il faut pour voir les marques s'estomper.",v:h=>count(h,x=>x.ret)},
+ {id:"shave",t:"Rasage zen",i:"hour",goal:5,d:"5 rasages enregistrés en respectant au moins 4 jours d'écart.",v:()=>shaveRun()},
+ {id:"vichy",t:"Retouche de midi",i:"sun",goal:10,d:"10 jours avec la retouche Vichy cochée.",v:h=>count(h,x=>x.vichy)},
+ {id:"shelf",t:"Étagère à jour",i:"shelf",goal:8,d:"Renseigne la date de péremption de tes 8 produits.",v:()=>ORDER.filter(p=>info(p).exp).length}
+];
+function badgeState(){const h=history();return BADGES.map(b=>{const v=Math.min(b.goal,b.v(h));return {...b,v,won:v>=b.goal}})}
+function checkBadges(){const st=badgeState(),got=S.g("rp2-badges");const nw=st.filter(b=>b.won&&!got.includes(b.id));
+  if(nw.length){S.s("rp2-badges",[...got,...nw.map(b=>b.id)]);toast(`<span class="ic">${IC[nw[0].i]}</span><div><b>Badge débloqué</b><span>${nw[0].t}</span></div>`)}
+  const lost=got.filter(id=>!st.find(b=>b.id===id&&b.won));if(lost.length)S.s("rp2-badges",got.filter(id=>!lost.includes(id)))}
+
+/* ================= TODAY ================= */
+const thumb=p=>P[p].img?`<img src="${P[p].img}" alt="" draggable="false">`:IC[P[p].icon];
+function render(){
+  today=wd(new Date());PLAN=plan();const d=dt(sel);
+  $("#kicker").textContent=fmt(d,{weekday:"long",day:"numeric",month:"long"});
+  $("#title").textContent=sel===today?"Aujourd'hui":DN[sel];
+  days();summary();uv();seg();steps();pill();pushWidget();
+}
+function days(){
+  const box=$("#days");box.querySelectorAll(".day").forEach(b=>b.remove());
+  for(let i=0;i<7;i++){const d=dt(i),r=routine(d),b=document.createElement("button");
+    b.className=`day ${i===sel?"on":""} ${i===today?"today":""}`;
+    const mk=(dayDone(d)?'<i></i>':'')+(r.sh?'<i class="r"></i>':'');
+    b.innerHTML=`<small>${DN[i][0]}</small><b class="num">${d.getDate()}</b>${mk?`<span class="mk">${mk}</span>`:""}`;
+    b.onclick=()=>{if(i===sel)return;sel=i;hap("soft");render()};box.appendChild(b)}
+  requestAnimationFrame(placeSel)}
+function placeSel(){const b=$("#days .day.on");if(!b)return;const s=$("#dsel");s.style.width=b.offsetWidth+"px";s.style.transform=`translateX(${b.offsetLeft-4}px)`}
+function summary(){
+  const r=routine(dt(sel));
+  const ch=[r.aza?'<span class="chip a">Azélaïque · matin</span>':"",r.sh?`<span class="chip">${IC.razor}Rasage</span>`:"",r.a?`<span class="chip a">${NAME[r.a]} · soir</span>`:""].join("");
+  $("#sum").innerHTML=`<div><h2>${r.th}</h2><p>${r.note}</p>${ch?`<div class="chips">${ch}</div>`:""}</div>
+   <div class="ring"><svg viewBox="0 0 60 60"><circle cx="30" cy="30" r="25" fill="none" stroke="var(--fill)" stroke-width="5"/><circle class="arc" id="arc" cx="30" cy="30" r="25" fill="none" stroke="var(--accent)" stroke-width="5" stroke-linecap="round" stroke-dasharray="157.1" stroke-dashoffset="157.1"/></svg><b class="num" id="cnt"></b></div>`}
+function seg(){const s=$("#seg");s.dataset.v=part;s.querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.v===part))}
+let timerEnd=S.g("rp2-timer",0),timerIv=null;
+function steps(){
+  const d=dt(sel),r=routine(d),list=r[part],dn=doneOf(d,part);
+  $("#steps").innerHTML=list.map((s,i)=>`<div class="row in ${dn.includes(i)?"done":""}" data-i="${i}" style="animation-delay:${i*30}ms">
+    <div class="th" data-p="${s.p}">${thumb(s.p)}</div>
+    <div><h3>${s.t}${s.tag?`<span class="t">${s.tag}</span>`:""}</h3><p>${s.d}</p>${s.timer?`<button class="tbtn" data-m="${s.timer}">${IC.timer.replace("<svg",'<svg width="12" height="12"')}<span>Minuteur ${s.timer} min</span></button>`:""}</div>
+    <div class="chk"><svg viewBox="0 0 26 26"><circle class="o" cx="13" cy="13" r="11.5"/><circle class="f" cx="13" cy="13" r="12.5"/><path class="m" d="M8 13.5l3.5 3.5 6.5-7"/></svg></div></div>`).join("");
+  $$("#steps .row").forEach(rw=>{
+    const th=rw.querySelector(".th");th.onclick=e=>{if(P[th.dataset.p].img){e.stopPropagation();openProduct(th.dataset.p)}};
+    const tb=rw.querySelector(".tbtn");if(tb)tb.onclick=e=>{e.stopPropagation();timerEnd=timerEnd>Date.now()?0:Date.now()+tb.dataset.m*60000;S.s("rp2-timer",timerEnd);hap("tap");tick()};
+    rw.onclick=()=>toggle(rw)});
+  const no=part==="soir"&&(r.sh||r.a==="argile");
+  $("#hint").innerHTML=`<div class="th">${thumb("patch")}</div><p><b>Mighty Patch, si besoin.</b> ${no?"Pas ce soir : ni sur peau rasée, ni sous l'argile.":"Sur un bouton à tête blanche, peau propre et sèche, avant la crème."}</p>`;
+  $("#hint").onclick=()=>openProduct("patch");
+  prog();tick()}
+function toggle(rw){
+  const d=dt(sel),list=routine(d)[part],i=+rw.dataset.i,a=doneOf(d,part),j=a.indexOf(i),was=dayDone(d);
+  j>-1?a.splice(j,1):a.push(i);S.s(key(d),a);rw.classList.toggle("done",j===-1);hap(j===-1?"tap":"soft");
+  if(list[i].shave&&dk(d)<=dk(new Date())){let s=shaves();const k=dk(d);s=j===-1?[...new Set([...s,k])]:s.filter(x=>x!==k);S.s("rp2-shaves",s);PLAN=plan()}
+  prog();const now=dayDone(d);if(now!==was){days();pill();if(now&&sel===today)celebrate()}
+  checkBadges();pushWidget()}
+function prog(){const d=dt(sel),n=routine(d)[part].length,k=Math.min(doneOf(d,part).length,n);
+  $("#cnt").textContent=k+"/"+n;const arc=$("#arc");requestAnimationFrame(()=>arc.style.strokeDashoffset=157.1*(1-k/n))}
+function tick(){clearInterval(timerIv);const u=()=>{const tb=$("#steps .tbtn");if(!tb)return;const left=timerEnd-Date.now();
+  if(left>0){tb.classList.add("run");tb.querySelector("span").textContent=`${Math.floor(left/60000)}:${String(Math.floor(left%60000/1000)).padStart(2,"0")}`}
+  else{tb.classList.remove("run");tb.querySelector("span").textContent=`Minuteur ${tb.dataset.m} min`;
+    if(timerEnd){timerEnd=0;S.s("rp2-timer",0);hap("success");const r=tb.closest(".row");if(r&&!r.classList.contains("done"))toggle(r)}}};
+  u();if(timerEnd>Date.now())timerIv=setInterval(u,1000)}
+function pill(){const n=streak();best(n);const el=$("#pill");el.className="pill glass"+(n?"":" off");el.innerHTML=FL+`<span class="num">${n}</span>`}
+$("#pill").onclick=()=>go("prog");
+function toast(html){const t=$("#toast");t.innerHTML=html;t.classList.add("on");clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove("on"),2600)}
+function celebrate(){const n=streak();hap("success");toast(FL+`<div><b>${n} jour${n>1?"s":""} d'affilée</b><span>Journée validée · +${25} XP</span></div>`)}
+
+/* ================= WEEK ================= */
+function week(){
+  PLAN=plan();const ls=lastShave(),ns=nextShave(),t=new Date(),I=interval();
+  const dd=d=>Math.round((d-new Date(t.getFullYear(),t.getMonth(),t.getDate()))/864e5);
+  const shavedToday=shaves().includes(dk(t));
+  const nTxt=ns?(dd(ns)===0?"ce soir":`${fmt(ns,{weekday:"long",day:"numeric"})} · dans ${dd(ns)} j`):"—";
+  $("#shave").innerHTML=`<div class="top"><div><h3>Rasage</h3><p>Prochain : <b style="color:var(--label)">${nTxt}</b><br>${ls?`Dernier : ${fmt(ls,{weekday:"long",day:"numeric"})}`:"Aucun rasage enregistré"} · jamais le vendredi</p></div>
+    <button class="btn ${shavedToday?"ghost":""}" id="shToday">${shavedToday?"Rasé ✓":"Rasé aujourd'hui"}</button></div>
+    <div><span class="mini-l">Intervalle</span><div class="mini" data-v="${I}"><div class="knob"></div><button data-v="4" class="${I===4?"on":""}">4 jours</button><button data-v="5" class="${I===5?"on":""}">5 jours</button></div></div>`;
+  $("#shToday").onclick=()=>{let s=shaves();const k=dk(t);s=shavedToday?s.filter(x=>x!==k):[...new Set([...s,k])];S.s("rp2-shaves",s);hap("tap");PLAN=plan();week();render();checkBadges()};
+  $$("#shave .mini button").forEach(b=>b.onclick=()=>{S.s("rp2-shave-int",+b.dataset.v);hap("soft");PLAN=plan();week();render()});
+  $("#week").innerHTML=[0,1,2,3,4,5,6].map(i=>{const d=dt(i),r=routine(d),mx=uvMaxFor(d);
+    const ch=[r.aza?'<span class="chip a">Azélaïque</span>':"",r.sh?`<span class="chip">${IC.razor}Rasage</span>`:"",r.a?`<span class="chip a">${NAME[r.a]}</span>`:"",mx!=null&&mx>=3?`<span class="chip">UV ${Math.round(mx)}</span>`:""].join("")||'<span class="chip">Sans actif</span>';
+    return `<div class="wrow ${i===today?"cur":""}" data-i="${i}"><div class="d"><small>${DN[i].slice(0,3)}</small><b class="num">${d.getDate()}</b></div><div><h3>${r.th}</h3><div class="chips">${ch}</div></div>${CHEV}</div>`}).join("");
+  $$("#week .wrow").forEach(w=>w.onclick=()=>{sel=+w.dataset.i;go("today");render()});backupCard()}
+const RULES=[
+ ["Pourquoi ce planning","<ul><li><b>Rétinol</b> lundi et samedi, <b>argile</b> le mercredi, <b>azélaïque</b> mardi et vendredi matin.</li><li><b>Rasage tous les 4 ou 5 jours</b>, jamais le vendredi. Le soir de rasage, l'actif prévu est décalé au lendemain.</li><li>Jeudi et dimanche restent sans actif.</li></ul>"],
+ ["Les UV","<ul><li>L'indice vient de la météo de ta position (Open-Meteo), mis à jour à chaque ouverture.</li><li>Dès 3, retouche le Vichy toutes les 2 h dehors. Avec le rétinol et l'azélaïque, les marques foncent vite au soleil.</li></ul>"],
+ ["Douche chaude le soir","<ul><li>Finis par le visage <b>à l'eau tiède</b>, sèche en tamponnant.</li><li>Attends <b>20 min</b> avant le rétinol.</li></ul>"],
+ ["Rasage","<ul><li>Juste après la douche, sens du poil, lame propre, eau fraîche.</li><li>Si tu te rases un autre jour, touche « Rasé aujourd'hui » : tout se recale.</li></ul>"],
+ ["Le matin","<ul><li>Pas de douche : rinçage à l'eau tiède.</li><li><b>Pas de crème</b> : le SVR est hydratant.</li></ul>"],
+ ["Si ça tiraille ou pique","<ul><li>Pause de tous les actifs quelques jours.</li><li>Garde : Gel Moussant → Avène le soir, SVR le matin.</li></ul>"],
+ ["Quand consulter","Si les petits boutons autour de la bouche persistent ou s'étendent, fais-les examiner par un médecin ou un dermatologue avant d'y appliquer des actifs."]
+];
+function rules(){
+  $("#rules").innerHTML=RULES.map(([t,b])=>`<div class="ai"><button>${t}${CHEV}</button><div class="bd"><div>${b}</div></div></div>`).join("");
+  $$("#rules .ai").forEach(a=>{const bd=a.querySelector(".bd");a.querySelector("button").onclick=()=>{const o=a.classList.toggle("open");bd.style.height=o?bd.firstElementChild.offsetHeight+"px":"0px"}})}
+
+/* ================= PRODUCTS & SCORE ================= */
+const info=p=>S.g("rp2-prod-"+p,{});
+function expiry(p){const e=info(p).exp;if(!e)return "";const d=pk(e),t=new Date(),n=Math.ceil((d-new Date(t.getFullYear(),t.getMonth(),t.getDate()))/864e5);
+  const txt=n<0?"Périmé":n<=30?`Périme dans ${n} j`:`Périme le ${d.toLocaleDateString("fr-FR",{day:"numeric",month:"short",year:"numeric"})}`;
+  return `<div class="x ${n<=30?"warn":""}">${IC.cal}${txt}</div>`}
+function scores(){
+  const wsum=ORDER.reduce((a,p)=>a+P[p].w,0),prod=ORDER.reduce((a,p)=>a+P[p].score*P[p].w,0)/wsum*10;
+  const perfumed=["avene","svr"].length,routineS=100-5*perfumed;
+  let due=0,done=0;for(let i=13;i>=0;i--){const d=add(new Date(),-i),r=routine(d);
+    if(i===0){const h=new Date().getHours();if(h>=12){due+=r.matin.length;done+=Math.min(doneOf(d,"matin").length,r.matin.length)}if(h>=21){due+=r.soir.length;done+=Math.min(doneOf(d,"soir").length,r.soir.length)}continue}
+    due+=r.matin.length+r.soir.length;done+=Math.min(doneOf(d,"matin").length,r.matin.length)+Math.min(doneOf(d,"soir").length,r.soir.length)}
+  const reg=due?done/due*100:0;
+  return {prod,routineS,reg,total:Math.round(.4*prod+.2*routineS+.4*reg)}}
+const scoreLbl=n=>n>=85?"Excellent":n>=70?"Très bon":n>=55?"Bon":n>=40?"En progrès":"À construire";
+function scoreCard(){
+  const s=scores();
+  $("#score").innerHTML=`<div class="sring"><svg viewBox="0 0 96 96"><circle cx="48" cy="48" r="41" fill="none" stroke="var(--fill)" stroke-width="8"/><circle class="arc" id="sarc" cx="48" cy="48" r="41" fill="none" stroke="var(--accent)" stroke-width="8" stroke-linecap="round" stroke-dasharray="257.6" stroke-dashoffset="257.6"/></svg><div><b class="num">${s.total}</b><small>sur 100</small></div></div>
+   <div><h3>Score skincare</h3><div class="sub">${scoreLbl(s.total)}</div><div class="meter">
+    <div class="r">Produits<span class="t"><i style="width:${s.prod}%"></i></span><b>${Math.round(s.prod)}</b></div>
+    <div class="r">Routine<span class="t"><i style="width:${s.routineS}%"></i></span><b>${s.routineS}</b></div>
+    <div class="r">Régularité<span class="t"><i style="width:${s.reg}%"></i></span><b>${Math.round(s.reg)}</b></div></div></div>`;
+  requestAnimationFrame(()=>requestAnimationFrame(()=>$("#sarc").style.strokeDashoffset=257.6*(1-s.total/100)));
+  $("#score").onclick=()=>{const s2=scores();openSheet(`<div class="b" style="margin-top:20px">Comment c'est calculé</div><h2>Score skincare : ${s2.total}/100</h2>
+   <div class="sec"><b>Produits · 40 %</b><p>Moyenne des notes d'ingrédients, pondérée par l'usage : les soins qui restent sur la peau comptent plus que l'argile ou le patch. Ici ${Math.round(s2.prod)}/100.</p></div>
+   <div class="sec"><b>Routine · 20 %</b><p>Nettoyant doux, SPF chaque matin, rétinoïde, azélaïque, hydratant et soirs de récupération : tout y est. −5 par soin parfumé laissé sur la peau (Avène, SVR). Ici ${s2.routineS}/100.</p></div>
+   <div class="sec"><b>Régularité · 40 %</b><p>Part des étapes cochées sur les 14 derniers jours. Ici ${Math.round(s2.reg)}/100. C'est le levier le plus rapide pour monter.</p></div>
+   <div class="sec"><b>Pour gagner des points</b><p>Cocher toutes tes étapes, et, quand ils seront finis, passer à une version sans parfum du SVR et à une crème du soir plus légère, sans parfum.</p></div>`)}}
+function grid(){
+  scoreCard();
+  $("#grid").innerHTML=ORDER.map((p,i)=>`<button class="pc glass in" data-p="${p}" style="animation-delay:${i*25}ms"><div class="stage"><img src="${P[p].img}" alt="" draggable="false"><span class="note10">${fr1(P[p].score)}</span></div>
+    <div class="b">${P[p].b}</div><div class="n">${P[p].n}</div>${expiry(p)}</button>`).join("");
+  $$("#grid .pc").forEach(c=>c.onclick=()=>openProduct(c.dataset.p))}
+const esc=s=>String(s==null?"":s).replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;");
+function openProduct(p){
+  const o=P[p],v=info(p);
+  openSheet(`<div class="pic"><img src="${o.img}" alt="" draggable="false"></div><div class="b">${o.b}</div><h2>${o.n}</h2>
+   <div class="rate"><div class="n num">${fr1(o.score)}<small>/10</small></div><p>${o.verdict}</p></div>
+   <div class="pl">${o.pros.map(x=>`<div><span class="p">+</span><span>${x}</span></div>`).join("")}${o.cons.map(x=>`<div><span class="m">−</span><span>${x}</span></div>`).join("")}</div>
+   <div class="form">
+     <div class="fld"><label for="f-price">Prix</label><span class="sfx"><input id="f-price" inputmode="decimal" placeholder="—" value="${esc(v.price)}"><i>€</i></span></div>
+     <div class="fld"><label for="f-place">Acheté à</label><input id="f-place" placeholder="Pharmacie, site…" value="${esc(v.place)}"></div>
+     <div class="fld"><label for="f-exp">Péremption</label><input id="f-exp" type="date" value="${esc(v.exp)}"></div>
+     <div class="fld ta"><textarea id="f-note" rows="3" placeholder="Note">${esc(v.note)}</textarea></div>
+   </div><div class="saved" id="saved">Enregistré</div>
+   <div class="sec"><b>Rôle</b><p>${o.role}</p></div><div class="sec"><b>Utilisation</b><p>${o.how}</p></div><div class="sec"><b>Attention</b><p>${o.care}</p></div>
+   <div class="sec"><b>Ingrédients</b><p class="inci">${o.inci}</p></div>`);
+  const F={price:$("#f-price"),place:$("#f-place"),exp:$("#f-exp"),note:$("#f-note")},sv=$("#saved");let t;
+  const save=()=>{S.s("rp2-prod-"+p,{price:F.price.value.trim(),place:F.place.value.trim(),exp:F.exp.value,note:F.note.value,at:Date.now()});
+    sv.classList.add("on");clearTimeout(t);t=setTimeout(()=>sv.classList.remove("on"),1200);
+    const card=document.querySelector(`#grid .pc[data-p="${p}"]`);if(card){const x=card.querySelector(".x");if(x)x.remove();card.insertAdjacentHTML("beforeend",expiry(p))}};
+  SAVE=()=>{save();checkBadges();if(tab==="prod")scoreCard()};
+  Object.values(F).forEach(el=>["input","change","blur"].forEach(ev=>el.addEventListener(ev,save)))}
+let SAVE=null;
+function openSheet(html){if(SAVE){SAVE();SAVE=null}hap("tap");const s=$("#sheet");s.innerHTML=`<div class="grab"></div>${CLOSE}${html}`;$("#sheet .close").onclick=closeSheet;s.scrollTop=0;s.classList.add("on");$("#scrim").classList.add("on")}
+function closeSheet(){if(document.activeElement)document.activeElement.blur();if(SAVE){SAVE();SAVE=null}$("#sheet").classList.remove("on");$("#scrim").classList.remove("on")}
+$("#scrim").onclick=closeSheet;
+(()=>{const s=$("#sheet");let y0=null,dy=0;
+  s.addEventListener("touchstart",e=>{if(s.scrollTop<=0&&!e.target.closest("input,textarea")){y0=e.touches[0].clientY;dy=0}},{passive:true});
+  s.addEventListener("touchmove",e=>{if(y0==null)return;dy=Math.max(0,e.touches[0].clientY-y0);if(dy>0){s.style.transition="none";s.style.transform=`translateY(${dy}px)`}},{passive:true});
+  s.addEventListener("touchend",()=>{if(y0==null)return;s.style.transition="";s.style.transform="";if(dy>100)closeSheet();y0=null})})();
+
+/* ================= PROGRESS ================= */
+function medal(b,big){const r=big?52:28,c=2*Math.PI*r,sz=big?110:62,k=b.v/b.goal;
+  return `<div class="medal">${b.won?"":`<svg class="pr" viewBox="0 0 ${sz} ${sz}"><circle cx="${sz/2}" cy="${sz/2}" r="${r}" fill="none" stroke="var(--fill)" stroke-width="3"/><circle cx="${sz/2}" cy="${sz/2}" r="${r}" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c*(1-k)}"/></svg>`}<div class="core">${IC[b.i]}</div></div>`}
+function progView(){
+  const n=streak(),b=best(n),h=history(),xp=xpOf(h),L=level(xp),st=badgeState(),won=st.filter(x=>x.won).length;
+  const T=dk(new Date()),stt=add(new Date(),-wd(new Date())-21);
+  let cal=["L","M","M","J","V","S","D"].map(x=>`<div class="h">${x}</div>`).join("");
+  for(let i=0;i<28;i++){const d=add(stt,i),s=dk(d),ok=s<=T&&dayDone(d);cal+=`<div class="c ${ok?"ok":""} ${s===T?"t":""} ${s>T?"f":""}">${ok?FL:""}</div>`}
+  const pct=L.to?Math.round((xp-L.from)/(L.to-L.from)*100):100;
+  $("#progView").innerHTML=`<div class="sk in ${n?"":"off"}">${FL}<div class="sk-num num">${n}</div><div class="sk-lbl">${n>1?"jours d'affilée":"jour d'affilée"} · record ${b}</div></div>
+   <div class="lvl glass in"><div class="top"><h3>Niveau ${L.i+1} · ${L.name}</h3><span class="xp">${xp} XP</span></div><div class="t"><i style="width:0%" id="lvlbar"></i></div>
+    <p>${L.to?`${L.to-xp} XP avant « ${LV[L.i+1][1]} » · 10 XP par étape, 25 XP par journée complète`:"Niveau maximum atteint"}</p></div>
+   <div class="sh">Badges · ${won}/${st.length}</div>
+   <div class="badges">${st.map(x=>`<button class="bdg glass in ${x.won?"won":""}" data-id="${x.id}">${medal(x)}<b>${x.t}</b><span>${x.won?"Obtenu":x.v+"/"+x.goal}</span></button>`).join("")}</div>
+   <div class="sh">4 dernières semaines</div>
+   <div class="cal glass in" style="margin-top:0"><div class="g">${cal}</div></div>
+   <p class="note">Un jour compte quand le matin et le soir sont entièrement cochés.</p>`;
+  requestAnimationFrame(()=>requestAnimationFrame(()=>$("#lvlbar").style.width=pct+"%"));
+  $$("#progView .bdg").forEach(el=>el.onclick=()=>{const x=st.find(y=>y.id===el.dataset.id);
+    openSheet(`<div class="bsheet ${x.won?"bdg won":"bdg"}" style="background:none;box-shadow:none">${medal(x,true)}<h2>${x.t}</h2><p>${x.d}</p><div class="prog">${x.won?"Badge obtenu":`Progression : ${x.v}/${x.goal}`}</div></div>`)})}
+
+
+/* ================= backup ================= */
+function allData(){const o={};Object.keys(NS).forEach(k=>{if(k.startsWith("rp2-"))o[k]=NS[k]});
+  try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.startsWith("rp2-")&&!(k in o))o[k]=localStorage.getItem(k)}}catch(e){}return o}
+function backupCard(){
+  const n=Object.keys(allData()).length,prods=ORDER.filter(p=>Object.keys(info(p)).length).length;
+  $("#backup").innerHTML=`<div class="ai"><button id="bkCopy">Copier une sauvegarde<span style="font-size:13px;color:var(--label2)">${n} éléments</span></button></div>
+   <div class="ai"><button id="bkRest">Restaurer une sauvegarde${CHEV}</button></div>
+   <div style="padding:2px 16px 14px;font-size:13px;line-height:1.45;color:var(--label2)">Cases, rasages et infos de ${prods} produit${prods>1?"s":""} sont enregistrés instantanément sur l'iPhone${window.__NATIVE?", avec une copie dans l'app Fichiers › Sur mon iPhone › Rituel":""}. Réinstaller l'app par-dessus garde tout.</div>`;
+  $("#bkCopy").onclick=async()=>{const txt=JSON.stringify(allData());try{await navigator.clipboard.writeText(txt);toast(`<span class="ic">${IC.check}</span><div><b>Sauvegarde copiée</b><span>Colle-la dans Notes pour la garder</span></div>`)}catch(e){openSheet(`<div class="b" style="margin-top:20px">Sauvegarde</div><h2>Copie ce texte</h2><textarea class="bk" readonly style="width:100%;min-height:200px;margin-top:12px;border:0;border-radius:14px;padding:12px;background:var(--card-solid);font-size:12px">${esc(txt)}</textarea>`)}hap("tap")};
+  $("#bkRest").onclick=()=>{openSheet(`<div class="b" style="margin-top:20px">Sauvegarde</div><h2>Restaurer</h2><p class="sec" style="margin-top:8px;font-size:14px;color:var(--label2)">Colle une sauvegarde copiée depuis Rituel. Les données actuelles seront complétées et remplacées par celles de la sauvegarde.</p>
+    <textarea id="bkIn" style="width:100%;min-height:160px;margin-top:12px;border:0;border-radius:14px;padding:12px;background:var(--card-solid);font-size:13px" placeholder="Colle ici"></textarea>
+    <button class="btn" id="bkGo" style="margin-top:12px;width:100%;height:44px">Restaurer</button>`);
+    $("#bkGo").onclick=()=>{try{const o=JSON.parse($("#bkIn").value);let n=0;Object.entries(o).forEach(([k,v])=>{if(k.startsWith("rp2-")&&typeof v==="string"){NS[k]=v;try{localStorage.setItem(k,v)}catch(e){}if(NB)try{NB.postMessage({k:k,v:v})}catch(e){};n++}});
+      closeSheet();PLAN=plan();render();week();toast(`<span class="ic">${IC.check}</span><div><b>${n} éléments restaurés</b><span>Tout est à jour</span></div>`)}catch(e){$("#bkIn").style.boxShadow="inset 0 0 0 1.5px var(--accent)"}}}}
+/* ================= widget feed ================= */
+function pushWidget(){
+  if(!window.__NATIVE)return;const days=[];
+  for(let i=0;i<21;i++){const d=add(new Date(),i),r=routine(d);
+    const kind=r.sh?"shave":r.a||"rest";
+    const sub={shave:"Après la douche · aucun actif",retinol:"20 min après la douche",argile:"5–10 min, rincer avant séchage",rest:"Avène généreuse, sans actif"}[kind];
+    days.push({date:dk(d),kind,title:r.th==="Azélaïque & récup"?"Récupération":r.th,sub,aza:!!r.aza,uv:uvMaxFor(d)})}
+  const ns=nextShave();msg("widget",JSON.stringify({gen:Date.now(),streak:streak(),nextShave:ns?dk(ns):null,days}))}
+/* ================= tabs ================= */
+function go(t){tab=t;$$(".view").forEach(v=>v.classList.toggle("on",v.dataset.v===t));$$(".tab").forEach(b=>b.classList.toggle("on",b.dataset.t===t));
+  placeLens();window.scrollTo(0,0);if(t==="week")week();if(t==="prod")grid();if(t==="prog")progView();if(t==="today")requestAnimationFrame(placeSel)}
+function placeLens(){const b=$(".tab.on"),l=$("#lens");l.style.width=b.offsetWidth+"px";l.style.transform=`translateX(${b.offsetLeft-4}px)`}
+$$(".tab").forEach(b=>b.onclick=()=>{if(b.dataset.t!==tab){hap("soft");go(b.dataset.t)}});
+$$("#seg button").forEach(b=>b.onclick=()=>{if(part===b.dataset.v)return;part=b.dataset.v;hap("soft");seg();steps()});
+addEventListener("resize",()=>{placeSel();placeLens()});
+
+/* no zoom */
+["gesturestart","gesturechange","gestureend"].forEach(ev=>document.addEventListener(ev,e=>e.preventDefault(),{passive:false}));
+document.addEventListener("touchmove",e=>{if(e.touches&&e.touches.length>1)e.preventDefault()},{passive:false});
+let lastT=0;document.addEventListener("touchend",e=>{const n=Date.now();if(n-lastT<300&&!e.target.closest("input,textarea,button,.row,.pc,.wrow,.bdg"))e.preventDefault();lastT=n},{passive:false});
+
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){const t=wd(new Date());if(t!==today){today=t;sel=t}render()}});
+document.addEventListener("keydown",e=>e.key==="Escape"&&closeSheet());
+rules();render();requestAnimationFrame(placeLens);checkBadges();
+</script>
+</body>
+</html>
