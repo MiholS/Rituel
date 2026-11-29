@@ -1,6 +1,5 @@
 import WidgetKit
 import SwiftUI
-import AppIntents
 import Security
 import CommonCrypto
 import UIKit
@@ -102,10 +101,10 @@ enum SyncState: String {
     var label: String {
         switch self {
         case .ok: return ""
-        case .noCode: return "Synchro : entre le code de l'app"
+        case .noCode: return "Synchro : identifiant indisponible"
         case .network: return "Synchro : pas de réseau"
         case .empty: return "Synchro : rien reçu, ouvre l'app"
-        case .decrypt: return "Synchro : code incorrect"
+        case .decrypt: return "Synchro : déchiffrement impossible"
         }
     }
 }
@@ -301,28 +300,15 @@ struct Engine {
     }
 }
 
-// MARK: - Intents (iOS 17+)
-
-struct RituelConfig: WidgetConfigurationIntent {
-    static var title: LocalizedStringResource = "Synchronisation"
-    static var description = IntentDescription("Colle le code affiché dans l'app pour synchroniser le widget.")
-
-    @Parameter(title: "Code de synchro (app › Semaine › Sauvegarde)")
-    var code: String?
-
-    @Parameter(title: "Dernier rasage (seulement sans synchro)")
-    var lastShave: Date?
-
-    @Parameter(title: "Intervalle en jours (4 ou 5)", default: 4)
-    var interval: Int
-}
-
-struct MarkShavedIntent: AppIntent {
-    static var title: LocalizedStringResource = "Rasé ce soir"
-    static var description = IntentDescription("Enregistre le rasage de ce soir dans le widget.")
-    func perform() async throws -> some IntentResult {
-        ShaveLog.toggleToday()
-        return .result()
+/// Fixed weekly plan, used until the app has synced (no shave dates known).
+func templateDay(_ date: Date) -> DayInfo {
+    let wd = (Calendar.current.component(.weekday, from: date) + 5) % 7 // 0 = Monday
+    let k = dayKey.string(from: date)
+    switch wd {
+    case 0, 5: return DayInfo(date: k, kind: "retinol", title: "Rétinol", sub: "20 min après la douche", aza: false, uv: nil)
+    case 2: return DayInfo(date: k, kind: "argile", title: "Masque argile", sub: "5–10 min, rincer avant séchage", aza: false, uv: nil)
+    case 1, 4: return DayInfo(date: k, kind: "rest", title: "Récupération", sub: "Avène généreuse, sans actif", aza: true, uv: nil)
+    default: return DayInfo(date: k, kind: "rest", title: "Récupération", sub: "Avène généreuse, sans actif", aza: false, uv: nil)
     }
 }
 
@@ -342,33 +328,37 @@ struct RituelEntry: TimelineEntry {
     var hasCode: Bool = false
 }
 
-struct Provider: AppIntentTimelineProvider {
-    func placeholder(in context: Context) -> RituelEntry { entry(for: Date(), config: RituelConfig(), remote: nil, state: .ok) }
+struct Provider: TimelineProvider {
+    static var secret: String { UIDevice.current.identifierForVendor?.uuidString ?? "none" }
+    static var code: String { String(Remote.topic(secret).suffix(4)) }
 
-    func snapshot(for configuration: RituelConfig, in context: Context) async -> RituelEntry {
-        entry(for: Date(), config: configuration, remote: Remote.cached(), state: .ok)
+    func placeholder(in context: Context) -> RituelEntry { entry(for: Date(), remote: Remote.cached(), state: .ok) }
+
+    func getSnapshot(in context: Context, completion: @escaping (RituelEntry) -> Void) {
+        completion(entry(for: Date(), remote: Remote.cached(), state: .ok))
     }
 
-    func timeline(for configuration: RituelConfig, in context: Context) async -> Timeline<RituelEntry> {
-        let cal = Calendar.current
-        let now = Date()
-        let (remote, state) = await Remote.fetch(code: configuration.code)
-        var entries: [RituelEntry] = [entry(for: now, config: configuration, remote: remote, state: state)]
-        var day = cal.startOfDay(for: now)
-        for _ in 0..<7 {
-            if let next = cal.date(byAdding: .day, value: 1, to: day) {
-                day = next
-                entries.append(entry(for: next, config: configuration, remote: remote, state: state))
+    func getTimeline(in context: Context, completion: @escaping (Timeline<RituelEntry>) -> Void) {
+        Task {
+            let (remote, state) = await Remote.fetch(code: Provider.secret)
+            let cal = Calendar.current
+            let now = Date()
+            var entries: [RituelEntry] = [entry(for: now, remote: remote, state: state)]
+            var day = cal.startOfDay(for: now)
+            for _ in 0..<7 {
+                if let next = cal.date(byAdding: .day, value: 1, to: day) {
+                    day = next
+                    entries.append(entry(for: next, remote: remote, state: state))
+                }
             }
+            let refresh = cal.date(byAdding: .minute, value: 90, to: now) ?? now.addingTimeInterval(5400)
+            completion(Timeline(entries: entries, policy: .after(refresh)))
         }
-        let refresh = cal.date(byAdding: .hour, value: 2, to: now) ?? now.addingTimeInterval(7200)
-        return Timeline(entries: entries, policy: .after(refresh))
     }
 
-    func entry(for date: Date, config: RituelConfig, remote: Feed?, state: SyncState) -> RituelEntry {
+    func entry(for date: Date, remote: Feed?, state: SyncState) -> RituelEntry {
         let cal = Calendar.current
         let tomorrow = cal.date(byAdding: .day, value: 1, to: date) ?? date
-
         if let feed = SharedStore.feed() ?? remote {
             let tk = dayKey.string(from: date), mk = dayKey.string(from: tomorrow)
             if let t = feed.days.first(where: { $0.date == tk }) {
@@ -378,19 +368,13 @@ struct Provider: AppIntentTimelineProvider {
                     shaveIn = n >= 0 ? n : nil
                 }
                 let m = feed.days.first(where: { $0.date == mk }) ?? t
-                return RituelEntry(date: date, today: t, tomorrow: m, streak: feed.streak,
-                                   nextShaveIn: shaveIn, synced: true, configured: true, shavedToday: false, state: state,
-                                   feedGen: feed.gen, hasCode: Remote.clean(config.code) != nil)
+                return RituelEntry(date: date, today: t, tomorrow: m, streak: feed.streak, nextShaveIn: shaveIn,
+                                   synced: true, configured: true, shavedToday: false, state: state,
+                                   feedGen: feed.gen, hasCode: true)
             }
         }
-
-        var rec = Set(ShaveLog.dates)
-        if let ls = config.lastShave { rec.insert(dayKey.string(from: ls)) }
-        let engine = Engine(recorded: rec, interval: config.interval)
-        return RituelEntry(date: date, today: engine.day(date), tomorrow: engine.day(tomorrow), streak: 0,
-                           nextShaveIn: engine.nextShaveIn(from: date), synced: false,
-                           configured: !rec.isEmpty, shavedToday: ShaveLog.shavedToday, state: state,
-                           feedGen: 0, hasCode: Remote.clean(config.code) != nil)
+        return RituelEntry(date: date, today: templateDay(date), tomorrow: templateDay(tomorrow), streak: 0, nextShaveIn: nil,
+                           synced: false, configured: false, shavedToday: false, state: state, feedGen: 0, hasCode: true)
     }
 }
 
@@ -431,8 +415,7 @@ struct SmallView: View {
             let d = Date(timeIntervalSince1970: e.feedGen / 1000)
             return "v\(v) · synchro \(f.string(from: d))" + (e.state == .ok ? "" : " · " + e.state.rawValue)
         }
-        if !e.hasCode { return "v\(v) · code non saisi" }
-        return "v\(v) · " + e.state.label.replacingOccurrences(of: "Synchro : ", with: "")
+        return "v\(v) · " + e.state.label.replacingOccurrences(of: "Synchro : ", with: "") + " · \(Provider.code)"
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -486,16 +469,6 @@ struct MediumView: View {
                 Row(icon: symbol(e.tomorrow.kind), text: "Demain : \(e.tomorrow.title)")
                 Row(icon: "scissors", text: shaveText)
                 if let uv = e.today.uv { Row(icon: "sun.max", text: "UV max \(Int(uv.rounded()))") }
-                if !e.synced {
-                    Button(intent: MarkShavedIntent()) {
-                        Label(e.shavedToday ? "Rasé ✓" : "Rasé ce soir", systemImage: "scissors")
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 10).padding(.vertical, 5)
-                            .background(Capsule().fill(Color.rAccent.opacity(e.shavedToday ? 0.18 : 1)))
-                            .foregroundColor(e.shavedToday ? .rInk : .white)
-                    }
-                    .buttonStyle(.plain)
-                }
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -543,7 +516,7 @@ struct RituelView: View {
 struct RituelWidget: Widget {
     let kind = "RituelWidget"
     var body: some WidgetConfiguration {
-        AppIntentConfiguration(kind: kind, intent: RituelConfig.self, provider: Provider()) { entry in
+        StaticConfiguration(kind: kind, provider: Provider()) { entry in
             RituelView(entry: entry)
         }
         .configurationDisplayName("Ce soir")

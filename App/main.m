@@ -256,11 +256,16 @@ static const double kFallbackLat = 47.2184, kFallbackLon = -1.5536;
     [[NSUserDefaults standardUserDefaults] synchronize];
     return c;
 }
-- (NSString *)syncTopic {
-    return [@"rituel_" stringByAppendingString:[[self hex:[self sha256:[@"topic|" stringByAppendingString:[self vendorID]]]] substringToIndex:28]];
+- (NSString *)ifvSecret {
+    NSString *u = [UIDevice currentDevice].identifierForVendor.UUIDString ?: @"none";
+    return [[u stringByReplacingOccurrencesOfString:@"-" withString:@""] uppercaseString];
 }
-- (NSData *)encrypt:(NSData *)plain {
-    NSData *key = [self sha256:[@"key|" stringByAppendingString:[self vendorID]]];
+- (NSString *)topicFor:(NSString *)secret {
+    return [@"rituel_" stringByAppendingString:[[self hex:[self sha256:[@"topic|" stringByAppendingString:secret]]] substringToIndex:28]];
+}
+- (NSString *)syncTopic { return [self topicFor:[self vendorID]]; }
+- (NSData *)encrypt:(NSData *)plain secret:(NSString *)secret {
+    NSData *key = [self sha256:[@"key|" stringByAppendingString:secret]];
     uint8_t iv[16];
     if (SecRandomCopyBytes(kSecRandomDefault, 16, iv) != errSecSuccess) return nil;
     NSMutableData *out = [NSMutableData dataWithLength:plain.length + kCCBlockSizeAES128];
@@ -285,26 +290,34 @@ static const double kFallbackLat = 47.2184, kFallbackLon = -1.5536;
 - (void)publishNow {
     NSString *json = self.pendingFeed;
     if (!json || [json isEqualToString:self.sentFeed]) { [self reportSync]; return; }
-    NSData *enc = [self encrypt:[json dataUsingEncoding:NSUTF8StringEncoding]];
-    if (!enc) return;
-    NSURL *u = [NSURL URLWithString:[@"https://ntfy.sh/" stringByAppendingString:[self syncTopic]]];
-    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:u];
-    req.HTTPMethod = @"POST";
-    req.HTTPBody = [[enc base64EncodedStringWithOptions:0] dataUsingEncoding:NSUTF8StringEncoding];
-    [req setValue:@"text/plain" forHTTPHeaderField:@"Content-Type"];
-    req.timeoutInterval = 15;
-    [[[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            self.remoteStatus = [(NSHTTPURLResponse *)r isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)r).statusCode : (e ? -1 : 0);
-            if (self.remoteStatus == 200) self.sentFeed = json;
-            Class wb = NSClassFromString(@"RituelWidgetBridge");
-            if (wb && [wb respondsToSelector:@selector(reload)]) [wb performSelector:@selector(reload)];
-            [self reportSync];
-        });
-    }] resume];
+    NSArray *secrets = @[[self ifvSecret], [self syncCode]];
+    __block NSInteger left = secrets.count;
+    __block long best = 0;
+    for (NSString *secret in secrets) {
+        NSData *enc = [self encrypt:[json dataUsingEncoding:NSUTF8StringEncoding] secret:secret];
+        if (!enc) { left--; continue; }
+        NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:[@"https://ntfy.sh/" stringByAppendingString:[self topicFor:secret]]]];
+        req.HTTPMethod = @"POST";
+        req.HTTPBody = [[enc base64EncodedStringWithOptions:0] dataUsingEncoding:NSUTF8StringEncoding];
+        [req setValue:@"text/plain" forHTTPHeaderField:@"Content-Type"];
+        req.timeoutInterval = 15;
+        [[[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                long code = [r isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)r).statusCode : -1;
+                if (code == 200 || best == 0) best = code;
+                if (--left > 0) return;
+                self.remoteStatus = best;
+                if (best == 200) self.sentFeed = json;
+                Class wb = NSClassFromString(@"RituelWidgetBridge");
+                if (wb && [wb respondsToSelector:@selector(reload)]) [wb performSelector:@selector(reload)];
+                [self reportSync];
+            });
+        }] resume];
+    }
 }
 - (void)reportSync {
-    NSString *code = [self syncCode];
+    NSString *t = [self topicFor:[self ifvSecret]];
+    NSString *code = [t substringFromIndex:t.length - 4];
     NSString *js = [NSString stringWithFormat:@"window.__widgetSync&&window.__widgetSync({group:%@,keychain:%d,remote:%ld,code:'%@'})",
                     self.groupOK ? @"true" : @"false", self.keychainStatus, self.remoteStatus, code];
     [self.web evaluateJavaScript:js completionHandler:nil];
