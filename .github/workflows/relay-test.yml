@@ -1,0 +1,15 @@
+name: Relay test
+on:
+  push:
+    paths: ["Tests/**", ".github/workflows/relay-test.yml"]
+  workflow_dispatch:
+    inputs:
+      code:
+        description: "Code de synchro (optionnel)"
+        required: false
+jobs:
+  test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: swiftc -O Tests/relay.swift -o relay && ./relay "${{ github.event.inputs.code }}"
