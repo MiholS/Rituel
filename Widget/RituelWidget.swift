@@ -2,6 +2,8 @@ import WidgetKit
 import SwiftUI
 import AppIntents
 import Security
+import CommonCrypto
+import UIKit
 
 // MARK: - Data shared by the app (when the signing certificate allows it)
 
@@ -91,6 +93,79 @@ enum SharedStore {
     }
 
     static func feed() -> Feed? { fromGroup() ?? fromKeychain() }
+}
+
+// MARK: - Online relay (encrypted, works with any certificate)
+
+enum Remote {
+    static var vendor: String { UIDevice.current.identifierForVendor?.uuidString ?? "none" }
+
+    static func sha(_ s: String) -> Data {
+        let d = Data(s.utf8)
+        var h = [UInt8](repeating: 0, count: Int(CC_SHA256_DIGEST_LENGTH))
+        d.withUnsafeBytes { p in _ = CC_SHA256(p.baseAddress, CC_LONG(d.count), &h) }
+        return Data(h)
+    }
+
+    static var topic: String {
+        let hex = sha("topic|" + vendor).map { String(format: "%02x", $0) }.joined()
+        return "rituel_" + String(hex.prefix(28))
+    }
+
+    static var code: String { String(topic.suffix(4)) }
+
+    static func decrypt(_ b64: String) -> Data? {
+        guard let all = Data(base64Encoded: b64.trimmingCharacters(in: .whitespacesAndNewlines)), all.count > 16 else { return nil }
+        let key = sha("key|" + vendor)
+        let iv = Data(all.prefix(16))
+        let ct = Data(all.dropFirst(16))
+        var out = Data(count: ct.count + kCCBlockSizeAES128)
+        let outCapacity = out.count
+        var outLen = 0
+        let st: CCCryptorStatus = out.withUnsafeMutableBytes { o in
+            ct.withUnsafeBytes { c in
+                iv.withUnsafeBytes { i in
+                    key.withUnsafeBytes { k in
+                        CCCrypt(CCOperation(kCCDecrypt), CCAlgorithm(kCCAlgorithmAES), CCOptions(kCCOptionPKCS7Padding),
+                                k.baseAddress, kCCKeySizeAES256, i.baseAddress,
+                                c.baseAddress, ct.count, o.baseAddress, outCapacity, &outLen)
+                    }
+                }
+            }
+        }
+        guard st == CCCryptorStatus(kCCSuccess) else { return nil }
+        out.count = outLen
+        return out
+    }
+
+    static let cacheKey = "rituel.widget.remoteFeed"
+
+    static func cached() -> Feed? {
+        guard let d = UserDefaults.standard.data(forKey: cacheKey) else { return nil }
+        return try? JSONDecoder().decode(Feed.self, from: d)
+    }
+
+    static func fetch() async -> Feed? {
+        guard let url = URL(string: "https://ntfy.sh/\(topic)/json?poll=1&since=all") else { return nil }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 8
+        guard let (data, _) = try? await URLSession.shared.data(for: req),
+              let text = String(data: data, encoding: .utf8) else { return nil }
+        var best: Feed? = nil
+        var bestPlain: Data? = nil
+        for line in text.split(separator: "\n") {
+            guard let o = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                  (o["event"] as? String) == "message",
+                  let m = o["message"] as? String,
+                  let plain = decrypt(m),
+                  let f = try? JSONDecoder().decode(Feed.self, from: plain) else { continue }
+            if best == nil || f.gen >= best!.gen { best = f; bestPlain = plain }
+        }
+        guard let f = best, let plain = bestPlain else { return nil }
+        if let c = cached(), c.gen > f.gen { return c }
+        UserDefaults.standard.set(plain, forKey: cacheKey)
+        return f
+    }
 }
 
 // MARK: - Widget's own shave log (works with any certificate)
@@ -237,32 +312,33 @@ struct RituelEntry: TimelineEntry {
 }
 
 struct Provider: AppIntentTimelineProvider {
-    func placeholder(in context: Context) -> RituelEntry { entry(for: Date(), config: RituelConfig()) }
+    func placeholder(in context: Context) -> RituelEntry { entry(for: Date(), config: RituelConfig(), remote: nil) }
 
     func snapshot(for configuration: RituelConfig, in context: Context) async -> RituelEntry {
-        entry(for: Date(), config: configuration)
+        entry(for: Date(), config: configuration, remote: Remote.cached())
     }
 
     func timeline(for configuration: RituelConfig, in context: Context) async -> Timeline<RituelEntry> {
         let cal = Calendar.current
         let now = Date()
-        var entries: [RituelEntry] = [entry(for: now, config: configuration)]
+        let remote = await Remote.fetch() ?? Remote.cached()
+        var entries: [RituelEntry] = [entry(for: now, config: configuration, remote: remote)]
         var day = cal.startOfDay(for: now)
         for _ in 0..<7 {
             if let next = cal.date(byAdding: .day, value: 1, to: day) {
                 day = next
-                entries.append(entry(for: next, config: configuration))
+                entries.append(entry(for: next, config: configuration, remote: remote))
             }
         }
         let refresh = cal.date(byAdding: .hour, value: 2, to: now) ?? now.addingTimeInterval(7200)
         return Timeline(entries: entries, policy: .after(refresh))
     }
 
-    func entry(for date: Date, config: RituelConfig) -> RituelEntry {
+    func entry(for date: Date, config: RituelConfig, remote: Feed?) -> RituelEntry {
         let cal = Calendar.current
         let tomorrow = cal.date(byAdding: .day, value: 1, to: date) ?? date
 
-        if let feed = SharedStore.feed() {
+        if let feed = SharedStore.feed() ?? remote {
             let tk = dayKey.string(from: date), mk = dayKey.string(from: tomorrow)
             if let t = feed.days.first(where: { $0.date == tk }) {
                 var shaveIn: Int? = nil
@@ -315,8 +391,9 @@ func symbol(_ kind: String) -> String {
 struct SmallView: View {
     let e: RituelEntry
     var note: String {
-        if e.synced || e.configured { return e.today.sub }
-        return "Modifie le widget : dernier rasage"
+        if e.synced { return e.today.sub }
+        if e.configured { return e.today.sub + " · \(Remote.code)" }
+        return "Ouvre l'app pour synchroniser · \(Remote.code)"
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {

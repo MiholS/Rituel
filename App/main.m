@@ -2,6 +2,7 @@
 #import <WebKit/WebKit.h>
 #import <CoreLocation/CoreLocation.h>
 #import <Security/Security.h>
+#import <CommonCrypto/CommonCrypto.h>
 
 static NSString *const kStoreKey = @"rituel.store";
 // Fallback when location is denied or unavailable: Nantes
@@ -21,6 +22,12 @@ static const double kFallbackLat = 47.2184, kFallbackLon = -1.5536;
 @property (nonatomic, strong) CLLocationManager *loc;
 @property (nonatomic, assign) BOOL pageReady;
 @property (nonatomic, assign) BOOL fetching;
+@property (nonatomic, copy) NSString *pendingFeed;
+@property (nonatomic, copy) NSString *sentFeed;
+@property (nonatomic, assign) BOOL publishScheduled;
+@property (nonatomic, assign) BOOL groupOK;
+@property (nonatomic, assign) int keychainStatus;
+@property (nonatomic, assign) long remoteStatus;
 @end
 
 @implementation WebVC
@@ -212,10 +219,80 @@ static const double kFallbackLat = 47.2184, kFallbackLon = -1.5536;
             if (kst != errSecSuccess) kst = st;
         }
     }
+    self.groupOK = groupOK;
+    self.keychainStatus = (int)kst;
     Class wb = NSClassFromString(@"RituelWidgetBridge");
     if (wb && [wb respondsToSelector:@selector(reload)]) [wb performSelector:@selector(reload)];
-    NSString *js = [NSString stringWithFormat:@"window.__widgetSync&&window.__widgetSync({group:%@,keychain:%d,prefix:%@})",
-                    groupOK ? @"true" : @"false", (int)kst, prefix ? @"true" : @"false"];
+    [self schedulePublish:json];
+}
+
+
+#pragma mark - Online relay (works with any certificate)
+
+- (NSData *)sha256:(NSString *)s {
+    NSData *d = [s dataUsingEncoding:NSUTF8StringEncoding];
+    unsigned char h[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(d.bytes, (CC_LONG)d.length, h);
+    return [NSData dataWithBytes:h length:CC_SHA256_DIGEST_LENGTH];
+}
+- (NSString *)hex:(NSData *)d {
+    NSMutableString *m = [NSMutableString string];
+    const unsigned char *b = d.bytes;
+    for (NSUInteger i = 0; i < d.length; i++) [m appendFormat:@"%02x", b[i]];
+    return m;
+}
+- (NSString *)vendorID { return [UIDevice currentDevice].identifierForVendor.UUIDString ?: @"none"; }
+- (NSString *)syncTopic {
+    return [@"rituel_" stringByAppendingString:[[self hex:[self sha256:[@"topic|" stringByAppendingString:[self vendorID]]]] substringToIndex:28]];
+}
+- (NSData *)encrypt:(NSData *)plain {
+    NSData *key = [self sha256:[@"key|" stringByAppendingString:[self vendorID]]];
+    uint8_t iv[16];
+    if (SecRandomCopyBytes(kSecRandomDefault, 16, iv) != errSecSuccess) return nil;
+    NSMutableData *out = [NSMutableData dataWithLength:plain.length + kCCBlockSizeAES128];
+    size_t outLen = 0;
+    CCCryptorStatus st = CCCrypt(kCCEncrypt, kCCAlgorithmAES, kCCOptionPKCS7Padding, key.bytes, kCCKeySizeAES256, iv,
+                                 plain.bytes, plain.length, out.mutableBytes, out.length, &outLen);
+    if (st != kCCSuccess) return nil;
+    out.length = outLen;
+    NSMutableData *r = [NSMutableData dataWithBytes:iv length:16];
+    [r appendData:out];
+    return r;
+}
+- (void)schedulePublish:(NSString *)json {
+    self.pendingFeed = json;
+    if (self.publishScheduled) return;
+    self.publishScheduled = YES;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        self.publishScheduled = NO;
+        [self publishNow];
+    });
+}
+- (void)publishNow {
+    NSString *json = self.pendingFeed;
+    if (!json || [json isEqualToString:self.sentFeed]) { [self reportSync]; return; }
+    NSData *enc = [self encrypt:[json dataUsingEncoding:NSUTF8StringEncoding]];
+    if (!enc) return;
+    NSURL *u = [NSURL URLWithString:[@"https://ntfy.sh/" stringByAppendingString:[self syncTopic]]];
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:u];
+    req.HTTPMethod = @"POST";
+    req.HTTPBody = [[enc base64EncodedStringWithOptions:0] dataUsingEncoding:NSUTF8StringEncoding];
+    [req setValue:@"text/plain" forHTTPHeaderField:@"Content-Type"];
+    req.timeoutInterval = 15;
+    [[[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self.remoteStatus = [(NSHTTPURLResponse *)r isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)r).statusCode : (e ? -1 : 0);
+            if (self.remoteStatus == 200) self.sentFeed = json;
+            Class wb = NSClassFromString(@"RituelWidgetBridge");
+            if (wb && [wb respondsToSelector:@selector(reload)]) [wb performSelector:@selector(reload)];
+            [self reportSync];
+        });
+    }] resume];
+}
+- (void)reportSync {
+    NSString *code = [[self syncTopic] substringFromIndex:[self syncTopic].length - 4];
+    NSString *js = [NSString stringWithFormat:@"window.__widgetSync&&window.__widgetSync({group:%@,keychain:%d,remote:%ld,code:'%@'})",
+                    self.groupOK ? @"true" : @"false", self.keychainStatus, self.remoteStatus, code];
     [self.web evaluateJavaScript:js completionHandler:nil];
 }
 
