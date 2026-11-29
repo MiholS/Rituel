@@ -5,8 +5,8 @@ options:
     iOS: "15.0"
 settings:
   base:
-    MARKETING_VERSION: "3.2"
-    CURRENT_PROJECT_VERSION: "6"
+    MARKETING_VERSION: "3.3"
+    CURRENT_PROJECT_VERSION: "7"
     SWIFT_VERSION: "5.0"
     TARGETED_DEVICE_FAMILY: "1"
     CODE_SIGNING_ALLOWED: "NO"
@@ -34,13 +34,14 @@ targets:
         CODE_SIGN_ENTITLEMENTS: App/Rituel.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: "YES"
-        OTHER_LDFLAGS: "-framework CoreLocation"
+        OTHER_LDFLAGS: "-framework CoreLocation -framework Security"
     dependencies:
       - target: RituelWidget
         embed: true
         codeSign: false
       - sdk: WebKit.framework
       - sdk: CoreLocation.framework
+      - sdk: Security.framework
       - sdk: WidgetKit.framework
   RituelWidget:
     type: app-extension

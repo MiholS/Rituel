@@ -1,6 +1,7 @@
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
 #import <CoreLocation/CoreLocation.h>
+#import <Security/Security.h>
 
 static NSString *const kStoreKey = @"rituel.store";
 // Fallback when location is denied or unavailable: Nantes
@@ -164,6 +165,57 @@ static const double kFallbackLat = 47.2184, kFallbackLon = -1.5536;
     }] resume];
 }
 
+
+#pragma mark - Widget sharing (App Group, then shared keychain)
+
+- (NSString *)teamPrefix {
+    NSDictionary *q = @{(id)kSecClass:(id)kSecClassGenericPassword, (id)kSecAttrService:@"rituel.probe",
+                        (id)kSecAttrAccount:@"probe", (id)kSecReturnAttributes:@YES};
+    CFTypeRef res = NULL;
+    OSStatus st = SecItemCopyMatching((__bridge CFDictionaryRef)q, &res);
+    if (st == errSecItemNotFound) {
+        NSDictionary *a = @{(id)kSecClass:(id)kSecClassGenericPassword, (id)kSecAttrService:@"rituel.probe",
+                            (id)kSecAttrAccount:@"probe", (id)kSecValueData:[@"1" dataUsingEncoding:NSUTF8StringEncoding],
+                            (id)kSecAttrAccessible:(id)kSecAttrAccessibleAfterFirstUnlock, (id)kSecReturnAttributes:@YES};
+        st = SecItemAdd((__bridge CFDictionaryRef)a, &res);
+    }
+    if (st != errSecSuccess || !res) return nil;
+    NSDictionary *attrs = (__bridge_transfer NSDictionary *)res;
+    NSString *g = attrs[(id)kSecAttrAccessGroup];
+    NSRange r = [g rangeOfString:@"."];
+    return (g && r.location != NSNotFound) ? [g substringToIndex:r.location] : nil;
+}
+
+- (void)shareWithWidget:(NSString *)json {
+    // 1) App Group (works when the signing profile allows it)
+    NSString *gid = [self groupID];
+    BOOL groupOK = [[NSFileManager defaultManager] containerURLForSecurityApplicationGroupIdentifier:gid] != nil;
+    if (groupOK) {
+        NSUserDefaults *g = [[NSUserDefaults alloc] initWithSuiteName:gid];
+        [g setObject:json forKey:@"widget"];
+        [g synchronize];
+    }
+    // 2) Keychain item in the app's own access group (TEAMID.bundleid), readable by the widget
+    //    when the profile grants TEAMID.* (typical for paid/enterprise certificates).
+    OSStatus kst = -1;
+    NSString *prefix = [self teamPrefix];
+    if (prefix) {
+        NSString *ag = [NSString stringWithFormat:@"%@.%@", prefix, [NSBundle mainBundle].bundleIdentifier];
+        NSDictionary *base = @{(id)kSecClass:(id)kSecClassGenericPassword, (id)kSecAttrService:@"rituel",
+                               (id)kSecAttrAccount:@"widget", (id)kSecAttrAccessGroup:ag};
+        SecItemDelete((__bridge CFDictionaryRef)base);
+        NSMutableDictionary *add = [base mutableCopy];
+        add[(id)kSecValueData] = [json dataUsingEncoding:NSUTF8StringEncoding];
+        add[(id)kSecAttrAccessible] = (id)kSecAttrAccessibleAfterFirstUnlock;
+        kst = SecItemAdd((__bridge CFDictionaryRef)add, NULL);
+    }
+    Class wb = NSClassFromString(@"RituelWidgetBridge");
+    if (wb && [wb respondsToSelector:@selector(reload)]) [wb performSelector:@selector(reload)];
+    NSString *js = [NSString stringWithFormat:@"window.__widgetSync&&window.__widgetSync({group:%@,keychain:%d,prefix:%@})",
+                    groupOK ? @"true" : @"false", (int)kst, prefix ? @"true" : @"false"];
+    [self.web evaluateJavaScript:js completionHandler:nil];
+}
+
 #pragma mark - Bridge
 
 - (void)userContentController:(WKUserContentController *)c didReceiveScriptMessage:(WKScriptMessage *)m {
@@ -183,11 +235,7 @@ static const double kFallbackLat = 47.2184, kFallbackLon = -1.5536;
             [g impactOccurred];
         }
     } else if ([m.name isEqualToString:@"widget"] && [m.body isKindOfClass:[NSString class]]) {
-        NSUserDefaults *g = [[NSUserDefaults alloc] initWithSuiteName:[self groupID]];
-        [g setObject:m.body forKey:@"widget"];
-        [g synchronize];
-        Class wb = NSClassFromString(@"RituelWidgetBridge");
-        if (wb && [wb respondsToSelector:@selector(reload)]) [wb performSelector:@selector(reload)];
+        [self shareWithWidget:m.body];
     } else if ([m.name isEqualToString:@"weather"]) {
         [self refreshWeather];
     }

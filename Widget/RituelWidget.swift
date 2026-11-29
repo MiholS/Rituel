@@ -1,5 +1,6 @@
 import WidgetKit
 import SwiftUI
+import Security
 
 // MARK: - Data shared by the app (App Group "group.com.mihol.rituel")
 
@@ -27,11 +28,55 @@ enum SharedStore {
         return "group.com.mihol.rituel"
     }
 
-    static func feed() -> Feed? {
-        guard let raw = UserDefaults(suiteName: groupID)?.string(forKey: "widget"),
+    /// Bundle id of the host app (widget id minus its last component).
+    static var appBundleID: String {
+        let bid = Bundle.main.bundleIdentifier ?? "com.mihol.rituel.widget"
+        var parts = bid.components(separatedBy: ".")
+        if parts.count > 1 { parts.removeLast() }
+        return parts.joined(separator: ".")
+    }
+
+    static func teamPrefix() -> String? {
+        let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                   kSecAttrService as String: "rituel.probe.widget",
+                                   kSecAttrAccount as String: "probe"]
+        var q = base
+        q[kSecReturnAttributes as String] = true
+        var res: CFTypeRef?
+        var st = SecItemCopyMatching(q as CFDictionary, &res)
+        if st == errSecItemNotFound {
+            var a = base
+            a[kSecValueData as String] = Data("1".utf8)
+            a[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+            a[kSecReturnAttributes as String] = true
+            st = SecItemAdd(a as CFDictionary, &res)
+        }
+        guard st == errSecSuccess, let attrs = res as? [String: Any],
+              let g = attrs[kSecAttrAccessGroup as String] as? String,
+              let dot = g.firstIndex(of: ".") else { return nil }
+        return String(g[..<dot])
+    }
+
+    static func fromGroup() -> Feed? {
+        guard FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID) != nil,
+              let raw = UserDefaults(suiteName: groupID)?.string(forKey: "widget"),
               let data = raw.data(using: .utf8) else { return nil }
         return try? JSONDecoder().decode(Feed.self, from: data)
     }
+
+    static func fromKeychain() -> Feed? {
+        guard let p = teamPrefix() else { return nil }
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                kSecAttrService as String: "rituel",
+                                kSecAttrAccount as String: "widget",
+                                kSecAttrAccessGroup as String: "\(p).\(appBundleID)",
+                                kSecReturnData as String: true]
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
+        return try? JSONDecoder().decode(Feed.self, from: d)
+    }
+
+    static func feed() -> Feed? { fromGroup() ?? fromKeychain() }
 }
 
 let dayKey: DateFormatter = {
@@ -66,6 +111,7 @@ struct RituelEntry: TimelineEntry {
     let tomorrow: DayInfo
     let streak: Int
     let nextShaveIn: Int?
+    let synced: Bool
 }
 
 struct Provider: TimelineProvider {
@@ -104,7 +150,7 @@ struct Provider: TimelineProvider {
             shaveIn = n >= 0 ? n : nil
         }
         return RituelEntry(date: date, today: info(date), tomorrow: info(tomorrow),
-                           streak: feed?.streak ?? 0, nextShaveIn: shaveIn)
+                           streak: feed?.streak ?? 0, nextShaveIn: shaveIn, synced: feed != nil)
     }
 }
 
@@ -164,7 +210,7 @@ struct SmallView: View {
             Text(e.today.title)
                 .font(.system(.title3, design: .rounded).weight(.bold))
                 .lineLimit(1).minimumScaleFactor(0.7)
-            Text(e.today.sub)
+            Text(e.synced ? e.today.sub : "Programme type · ouvre l'app")
                 .font(.caption2).foregroundColor(.secondary).lineLimit(2)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
