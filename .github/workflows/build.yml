@@ -5,6 +5,9 @@ on:
     branches: [main]
   workflow_dispatch: {}
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: macos-15
@@ -38,6 +41,26 @@ jobs:
           rm -rf Payload && mkdir Payload && cp -R "$APP" Payload/
           zip -qry Rituel.ipa Payload
           ls -la Rituel.ipa
+
+      - name: Inspect
+        run: |
+          APP="Payload/Rituel.app"
+          ls "$APP" "$APP/PlugIns/RituelWidget.appex"
+          plutil -p "$APP/Info.plist" | grep -E "CFBundleIcons|CFBundleIconName|ShortVersion" || true
+          echo "--- app entitlements"; ldid -e "$APP/Rituel"
+          echo "--- widget entitlements"; ldid -e "$APP/PlugIns/RituelWidget.appex/RituelWidget"
+          xcrun --sdk iphoneos assetutil --info "$APP/Assets.car" | grep -E '"Appearance"|"Name" : "AppIcon' | sort | uniq -c || true
+
+      - name: Publish IPA to the "ipa" branch
+        run: |
+          mkdir -p /tmp/out && cp Rituel.ipa /tmp/out/
+          cd /tmp/out
+          git init -q -b ipa
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add Rituel.ipa
+          git commit -q -m "IPA from ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" ipa
 
       - uses: actions/upload-artifact@v4
         with:
