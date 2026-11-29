@@ -97,8 +97,25 @@ enum SharedStore {
 
 // MARK: - Online relay (encrypted, works with any certificate)
 
+enum SyncState: String {
+    case ok, noCode, network, empty, decrypt
+    var label: String {
+        switch self {
+        case .ok: return ""
+        case .noCode: return "Synchro : entre le code de l'app"
+        case .network: return "Synchro : pas de réseau"
+        case .empty: return "Synchro : rien reçu, ouvre l'app"
+        case .decrypt: return "Synchro : code incorrect"
+        }
+    }
+}
+
 enum Remote {
-    static var vendor: String { UIDevice.current.identifierForVendor?.uuidString ?? "none" }
+    /// Normalised pairing code (letters/digits only, upper-case).
+    static func clean(_ code: String?) -> String? {
+        guard let c = code?.uppercased().filter({ $0.isLetter || $0.isNumber }), c.count >= 6 else { return nil }
+        return String(c)
+    }
 
     static func sha(_ s: String) -> Data {
         let d = Data(s.utf8)
@@ -107,16 +124,14 @@ enum Remote {
         return Data(h)
     }
 
-    static var topic: String {
-        let hex = sha("topic|" + vendor).map { String(format: "%02x", $0) }.joined()
+    static func topic(_ secret: String) -> String {
+        let hex = sha("topic|" + secret).map { String(format: "%02x", $0) }.joined()
         return "rituel_" + String(hex.prefix(28))
     }
 
-    static var code: String { String(topic.suffix(4)) }
-
-    static func decrypt(_ b64: String) -> Data? {
+    static func decrypt(_ b64: String, secret: String) -> Data? {
         guard let all = Data(base64Encoded: b64.trimmingCharacters(in: .whitespacesAndNewlines)), all.count > 16 else { return nil }
-        let key = sha("key|" + vendor)
+        let key = sha("key|" + secret)
         let iv = Data(all.prefix(16))
         let ct = Data(all.dropFirst(16))
         var out = Data(count: ct.count + kCCBlockSizeAES128)
@@ -145,26 +160,32 @@ enum Remote {
         return try? JSONDecoder().decode(Feed.self, from: d)
     }
 
-    static func fetch() async -> Feed? {
-        guard let url = URL(string: "https://ntfy.sh/\(topic)/json?poll=1&since=all") else { return nil }
+    static func fetch(code: String?) async -> (Feed?, SyncState) {
+        guard let secret = clean(code) else { return (nil, .noCode) }
+        guard let url = URL(string: "https://ntfy.sh/\(topic(secret))/json?poll=1&since=all") else { return (nil, .network) }
         var req = URLRequest(url: url)
-        req.timeoutInterval = 8
+        req.timeoutInterval = 10
+        req.cachePolicy = .reloadIgnoringLocalCacheData
         guard let (data, _) = try? await URLSession.shared.data(for: req),
-              let text = String(data: data, encoding: .utf8) else { return nil }
+              let text = String(data: data, encoding: .utf8) else { return (cached(), .network) }
         var best: Feed? = nil
         var bestPlain: Data? = nil
+        var sawMessage = false
         for line in text.split(separator: "\n") {
             guard let o = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
                   (o["event"] as? String) == "message",
-                  let m = o["message"] as? String,
-                  let plain = decrypt(m),
+                  let m = o["message"] as? String else { continue }
+            sawMessage = true
+            guard let plain = decrypt(m, secret: secret),
                   let f = try? JSONDecoder().decode(Feed.self, from: plain) else { continue }
             if best == nil || f.gen >= best!.gen { best = f; bestPlain = plain }
         }
-        guard let f = best, let plain = bestPlain else { return nil }
-        if let c = cached(), c.gen > f.gen { return c }
+        guard let f = best, let plain = bestPlain else {
+            return (cached(), sawMessage ? .decrypt : .empty)
+        }
+        if let c = cached(), c.gen > f.gen { return (c, .ok) }
         UserDefaults.standard.set(plain, forKey: cacheKey)
-        return f
+        return (f, .ok)
     }
 }
 
@@ -279,10 +300,13 @@ struct Engine {
 // MARK: - Intents (iOS 17+)
 
 struct RituelConfig: WidgetConfigurationIntent {
-    static var title: LocalizedStringResource = "Rasage"
-    static var description = IntentDescription("Indique ton dernier rasage : le widget calcule les soirs de rasage et décale le rétinol ou l'argile comme l'app.")
+    static var title: LocalizedStringResource = "Synchronisation"
+    static var description = IntentDescription("Colle le code affiché dans l'app pour synchroniser le widget.")
 
-    @Parameter(title: "Dernier rasage")
+    @Parameter(title: "Code de synchro (app › Semaine › Sauvegarde)")
+    var code: String?
+
+    @Parameter(title: "Dernier rasage (seulement sans synchro)")
     var lastShave: Date?
 
     @Parameter(title: "Intervalle en jours (4 ou 5)", default: 4)
@@ -309,32 +333,33 @@ struct RituelEntry: TimelineEntry {
     let synced: Bool
     let configured: Bool
     let shavedToday: Bool
+    var state: SyncState = .ok
 }
 
 struct Provider: AppIntentTimelineProvider {
-    func placeholder(in context: Context) -> RituelEntry { entry(for: Date(), config: RituelConfig(), remote: nil) }
+    func placeholder(in context: Context) -> RituelEntry { entry(for: Date(), config: RituelConfig(), remote: nil, state: .ok) }
 
     func snapshot(for configuration: RituelConfig, in context: Context) async -> RituelEntry {
-        entry(for: Date(), config: configuration, remote: Remote.cached())
+        entry(for: Date(), config: configuration, remote: Remote.cached(), state: .ok)
     }
 
     func timeline(for configuration: RituelConfig, in context: Context) async -> Timeline<RituelEntry> {
         let cal = Calendar.current
         let now = Date()
-        let remote = await Remote.fetch() ?? Remote.cached()
-        var entries: [RituelEntry] = [entry(for: now, config: configuration, remote: remote)]
+        let (remote, state) = await Remote.fetch(code: configuration.code)
+        var entries: [RituelEntry] = [entry(for: now, config: configuration, remote: remote, state: state)]
         var day = cal.startOfDay(for: now)
         for _ in 0..<7 {
             if let next = cal.date(byAdding: .day, value: 1, to: day) {
                 day = next
-                entries.append(entry(for: next, config: configuration, remote: remote))
+                entries.append(entry(for: next, config: configuration, remote: remote, state: state))
             }
         }
         let refresh = cal.date(byAdding: .hour, value: 2, to: now) ?? now.addingTimeInterval(7200)
         return Timeline(entries: entries, policy: .after(refresh))
     }
 
-    func entry(for date: Date, config: RituelConfig, remote: Feed?) -> RituelEntry {
+    func entry(for date: Date, config: RituelConfig, remote: Feed?, state: SyncState) -> RituelEntry {
         let cal = Calendar.current
         let tomorrow = cal.date(byAdding: .day, value: 1, to: date) ?? date
 
@@ -348,7 +373,7 @@ struct Provider: AppIntentTimelineProvider {
                 }
                 let m = feed.days.first(where: { $0.date == mk }) ?? t
                 return RituelEntry(date: date, today: t, tomorrow: m, streak: feed.streak,
-                                   nextShaveIn: shaveIn, synced: true, configured: true, shavedToday: false)
+                                   nextShaveIn: shaveIn, synced: true, configured: true, shavedToday: false, state: state)
             }
         }
 
@@ -357,7 +382,7 @@ struct Provider: AppIntentTimelineProvider {
         let engine = Engine(recorded: rec, interval: config.interval)
         return RituelEntry(date: date, today: engine.day(date), tomorrow: engine.day(tomorrow), streak: 0,
                            nextShaveIn: engine.nextShaveIn(from: date), synced: false,
-                           configured: !rec.isEmpty, shavedToday: ShaveLog.shavedToday)
+                           configured: !rec.isEmpty, shavedToday: ShaveLog.shavedToday, state: state)
     }
 }
 
@@ -391,9 +416,8 @@ func symbol(_ kind: String) -> String {
 struct SmallView: View {
     let e: RituelEntry
     var note: String {
-        if e.synced { return e.today.sub }
-        if e.configured { return e.today.sub + " · \(Remote.code)" }
-        return "Ouvre l'app pour synchroniser · \(Remote.code)"
+        if e.synced && e.state == .ok { return e.today.sub }
+        return e.state == .ok ? e.today.sub : e.state.label
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {

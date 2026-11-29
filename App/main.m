@@ -241,7 +241,21 @@ static const double kFallbackLat = 47.2184, kFallbackLon = -1.5536;
     for (NSUInteger i = 0; i < d.length; i++) [m appendFormat:@"%02x", b[i]];
     return m;
 }
-- (NSString *)vendorID { return [UIDevice currentDevice].identifierForVendor.UUIDString ?: @"none"; }
+- (NSString *)vendorID { return [self syncCode]; }
+// Pairing code shown in the app and typed once in the widget settings.
+- (NSString *)syncCode {
+    NSString *c = [[NSUserDefaults standardUserDefaults] stringForKey:@"rituel.syncCode"];
+    if (c.length == 10) return c;
+    const char *al = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    uint8_t r[10]; char b[11];
+    SecRandomCopyBytes(kSecRandomDefault, 10, r);
+    for (int i = 0; i < 10; i++) b[i] = al[r[i] % 32];
+    b[10] = 0;
+    c = [NSString stringWithUTF8String:b];
+    [[NSUserDefaults standardUserDefaults] setObject:c forKey:@"rituel.syncCode"];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+    return c;
+}
 - (NSString *)syncTopic {
     return [@"rituel_" stringByAppendingString:[[self hex:[self sha256:[@"topic|" stringByAppendingString:[self vendorID]]]] substringToIndex:28]];
 }
@@ -290,7 +304,7 @@ static const double kFallbackLat = 47.2184, kFallbackLon = -1.5536;
     }] resume];
 }
 - (void)reportSync {
-    NSString *code = [[self syncTopic] substringFromIndex:[self syncTopic].length - 4];
+    NSString *code = [self syncCode];
     NSString *js = [NSString stringWithFormat:@"window.__widgetSync&&window.__widgetSync({group:%@,keychain:%d,remote:%ld,code:'%@'})",
                     self.groupOK ? @"true" : @"false", self.keychainStatus, self.remoteStatus, code];
     [self.web evaluateJavaScript:js completionHandler:nil];
