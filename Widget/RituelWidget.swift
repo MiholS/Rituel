@@ -164,9 +164,13 @@ enum Remote {
         guard let secret = clean(code) else { return (nil, .noCode) }
         guard let url = URL(string: "https://ntfy.sh/\(topic(secret))/json?poll=1&since=all") else { return (nil, .network) }
         var req = URLRequest(url: url)
-        req.timeoutInterval = 10
+        req.timeoutInterval = 4
         req.cachePolicy = .reloadIgnoringLocalCacheData
-        guard let (data, _) = try? await URLSession.shared.data(for: req),
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = 4
+        cfg.timeoutIntervalForResource = 5
+        let session = URLSession(configuration: cfg)
+        guard let (data, _) = try? await session.data(for: req),
               let text = String(data: data, encoding: .utf8) else { return (cached(), .network) }
         var best: Feed? = nil
         var bestPlain: Data? = nil
@@ -334,6 +338,8 @@ struct RituelEntry: TimelineEntry {
     let configured: Bool
     let shavedToday: Bool
     var state: SyncState = .ok
+    var feedGen: Double = 0
+    var hasCode: Bool = false
 }
 
 struct Provider: AppIntentTimelineProvider {
@@ -373,7 +379,8 @@ struct Provider: AppIntentTimelineProvider {
                 }
                 let m = feed.days.first(where: { $0.date == mk }) ?? t
                 return RituelEntry(date: date, today: t, tomorrow: m, streak: feed.streak,
-                                   nextShaveIn: shaveIn, synced: true, configured: true, shavedToday: false, state: state)
+                                   nextShaveIn: shaveIn, synced: true, configured: true, shavedToday: false, state: state,
+                                   feedGen: feed.gen, hasCode: Remote.clean(config.code) != nil)
             }
         }
 
@@ -382,7 +389,8 @@ struct Provider: AppIntentTimelineProvider {
         let engine = Engine(recorded: rec, interval: config.interval)
         return RituelEntry(date: date, today: engine.day(date), tomorrow: engine.day(tomorrow), streak: 0,
                            nextShaveIn: engine.nextShaveIn(from: date), synced: false,
-                           configured: !rec.isEmpty, shavedToday: ShaveLog.shavedToday, state: state)
+                           configured: !rec.isEmpty, shavedToday: ShaveLog.shavedToday, state: state,
+                           feedGen: 0, hasCode: Remote.clean(config.code) != nil)
     }
 }
 
@@ -415,9 +423,16 @@ func symbol(_ kind: String) -> String {
 
 struct SmallView: View {
     let e: RituelEntry
-    var note: String {
-        if e.synced && e.state == .ok { return e.today.sub }
-        return e.state == .ok ? e.today.sub : e.state.label
+    var note: String { e.today.sub }
+    var diag: String {
+        let v = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "?"
+        if e.synced && e.feedGen > 0 {
+            let f = DateFormatter(); f.dateFormat = "HH:mm"; f.locale = Locale(identifier: "fr_FR")
+            let d = Date(timeIntervalSince1970: e.feedGen / 1000)
+            return "v\(v) · synchro \(f.string(from: d))" + (e.state == .ok ? "" : " · " + e.state.rawValue)
+        }
+        if !e.hasCode { return "v\(v) · code non saisi" }
+        return "v\(v) · " + e.state.label.replacingOccurrences(of: "Synchro : ", with: "")
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -437,7 +452,9 @@ struct SmallView: View {
                 .font(.system(.title3, design: .rounded).weight(.bold))
                 .lineLimit(1).minimumScaleFactor(0.7)
             Text(note)
-                .font(.caption2).foregroundColor(.secondary).lineLimit(2)
+                .font(.caption2).foregroundColor(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+            Text(diag)
+                .font(.system(size: 9)).foregroundColor(.secondary.opacity(0.8)).lineLimit(1).minimumScaleFactor(0.7)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
