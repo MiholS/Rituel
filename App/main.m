@@ -200,14 +200,17 @@ static const double kFallbackLat = 47.2184, kFallbackLon = -1.5536;
     OSStatus kst = -1;
     NSString *prefix = [self teamPrefix];
     if (prefix) {
-        NSString *ag = [NSString stringWithFormat:@"%@.%@", prefix, [NSBundle mainBundle].bundleIdentifier];
-        NSDictionary *base = @{(id)kSecClass:(id)kSecClassGenericPassword, (id)kSecAttrService:@"rituel",
-                               (id)kSecAttrAccount:@"widget", (id)kSecAttrAccessGroup:ag};
-        SecItemDelete((__bridge CFDictionaryRef)base);
-        NSMutableDictionary *add = [base mutableCopy];
-        add[(id)kSecValueData] = [json dataUsingEncoding:NSUTF8StringEncoding];
-        add[(id)kSecAttrAccessible] = (id)kSecAttrAccessibleAfterFirstUnlock;
-        kst = SecItemAdd((__bridge CFDictionaryRef)add, NULL);
+        for (NSString *ag in @[[prefix stringByAppendingString:@".rituel.shared"],
+                               [NSString stringWithFormat:@"%@.%@", prefix, [NSBundle mainBundle].bundleIdentifier]]) {
+            NSDictionary *base = @{(id)kSecClass:(id)kSecClassGenericPassword, (id)kSecAttrService:@"rituel",
+                                   (id)kSecAttrAccount:@"widget", (id)kSecAttrAccessGroup:ag};
+            SecItemDelete((__bridge CFDictionaryRef)base);
+            NSMutableDictionary *add = [base mutableCopy];
+            add[(id)kSecValueData] = [json dataUsingEncoding:NSUTF8StringEncoding];
+            add[(id)kSecAttrAccessible] = (id)kSecAttrAccessibleAfterFirstUnlock;
+            OSStatus st = SecItemAdd((__bridge CFDictionaryRef)add, NULL);
+            if (kst != errSecSuccess) kst = st;
+        }
     }
     Class wb = NSClassFromString(@"RituelWidgetBridge");
     if (wb && [wb respondsToSelector:@selector(reload)]) [wb performSelector:@selector(reload)];
