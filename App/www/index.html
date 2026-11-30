@@ -518,10 +518,16 @@ $("#uv").onclick=()=>{msg("weather",1);hap("soft")};
 /* ================= routine engine ================= */
 const TPL=[{a:"retinol"},{a:null,aza:1},{a:"argile"},{a:null},{a:null,aza:1},{a:"retinol"},{a:null}];
 const NAME={retinol:"Rétinol",argile:"Masque argile"};
-function routine(d){
+function routine(d,o){
+  o=o||{};
   const T=TPL[wd(d)],sh=isShave(d),prev=add(d,-1),prevSh=isShave(prev),pa=TPL[wd(prev)].a;
-  let a=T.a,moved=false,dropped=null;
-  if(sh){if(a)dropped=a;a=null}else if(!a&&prevSh&&pa){a=pa;moved=true}
+  let a=T.a,moved=false,dropped=null,rest=null;
+  if(sh){if(a)dropped=a;a=null}
+  else if(!a&&prevSh&&pa){
+    // Shifted active: only if the next night doesn't already plan the same one (no back-to-back retinol).
+    if(o.oldMove||TPL[wd(add(d,1))].a!==pa){a=pa;moved=true}
+  }
+  if(!o.shallow&&a==="retinol"&&retinolDone(prev)){a=null;rest="Rétinol déjà fait hier : on laisse la peau souffler."}
   const aza=T.aza&&!prevSh,mx=uvMaxFor(d);
   const shower={p:"cerave",t:"Douche + Gel Moussant",d:"Visage en dernier, à l'eau tiède. Sécher en tamponnant."};
   const pause={p:"pause",t:"Laisser sécher",d:"Peau chaude après la douche : 20 min avant l'actif.",timer:20};
@@ -532,16 +538,22 @@ function routine(d){
   matin.push({p:"vichy",t:"Vichy Stick",d:mx==null?"Retouche vers midi.":mx>=3?`UV ${Math.round(mx)} : retouche toutes les 2 h dehors.`:`UV ${Math.round(mx)} : retouche si tu sors longtemps.`});
   let soir=[shower],th,note;
   if(sh){soir.push({p:"razor",t:"Rasage",d:"Juste après la douche. Sens du poil, lame propre, eau fraîche.",shave:1},cream("Généreuse sur la zone rasée."));
-    th="Rasage";note=dropped?`${NAME[dropped]} décalé à demain : pas d'actif sur peau rasée.`:"Rasage après la douche, puis on répare. Aucun actif ce soir."}
+    const moves=dropped&&!TPL[wd(add(d,1))].a&&TPL[wd(add(d,2))].a!==dropped;
+    th="Rasage";note=dropped?(moves?`${NAME[dropped]} décalé à demain : pas d'actif sur peau rasée.`:`${NAME[dropped]} sauté cette fois : le prochain est déjà prévu bientôt.`):"Rasage après la douche, puis on répare. Aucun actif ce soir."}
   else if(a==="retinol"){soir.push(pause,{p:"retinol",t:"Rétinol CeraVe",d:"Une pression. Éviter yeux, nez, commissures.",tag:"Actif"},cream());
     th="Rétinol";note=moved?"Décalé d'hier à cause du rasage.":"On travaille les marques et le grain de peau."}
   else if(a==="argile"){soir.push({p:"argile",t:"Masque argile",d:"Couche fine, 5–10 min, rincer avant qu'elle sèche.",tag:"Hebdo"},cream());
     th="Masque argile";note=moved?"Décalé d'hier à cause du rasage.":"Sébum régulé, pores nets."}
-  else{soir.push(cream("Couche généreuse."));th="Récupération";note="Aucun actif : la barrière se répare."}
+  else{soir.push(cream("Couche généreuse."));th="Récupération";note=rest||"Aucun actif : la barrière se répare."}
   if(aza&&!sh&&!a)th="Azélaïque & récup";
   if(T.aza&&prevSh)note+=" Pas d'azélaïque ce matin, après le rasage d'hier.";
   return {matin,soir,th,note,sh,a,aza}
 }
+function retinolDone(d){
+  if(S.g("rp2-retinol-log").includes(dk(d)))return true;
+  const done=doneOf(d,"soir");if(!done.length)return false;
+  for(const o of [{shallow:true},{shallow:true,oldMove:true}]){const i=routine(d,o).soir.findIndex(x=>x.p==="retinol");if(i>=0&&done.includes(i))return true}
+  return false}
 const key=d=>"rp2-"+dk(d)+"-"+part;
 const doneOf=(d,p)=>S.g("rp2-"+dk(d)+"-"+p);
 const partDone=(d,p)=>doneOf(d,p).length>=routine(d)[p].length;
@@ -622,6 +634,7 @@ function steps(){
 function toggle(rw){
   const d=dt(sel),list=routine(d)[part],i=+rw.dataset.i,a=doneOf(d,part),j=a.indexOf(i),was=dayDone(d);
   j>-1?a.splice(j,1):a.push(i);S.s(key(d),a);rw.classList.toggle("done",j===-1);hap(j===-1?"tap":"soft");
+  if(list[i].p==="retinol"){let L=S.g("rp2-retinol-log");const k=dk(d);L=j===-1?[...new Set([...L,k])]:L.filter(x=>x!==k);S.s("rp2-retinol-log",L)}
   if(list[i].shave&&dk(d)<=dk(new Date())){let s=shaves();const k=dk(d);s=j===-1?[...new Set([...s,k])]:s.filter(x=>x!==k);S.s("rp2-shaves",s);PLAN=plan()}
   prog();const now=dayDone(d);if(now!==was){days();pill();if(now&&sel===today)celebrate()}
   checkBadges();pushWidget()}
